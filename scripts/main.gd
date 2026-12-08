@@ -781,7 +781,7 @@ func _burst(b) -> void:
 			"life": randf_range(0.6, 1.0), "color": b.color})
 	# 受けた所に小さな光の波紋
 	# フィールドの半分くらいまで、ゆっくり広がる（盾の内側には描かない）
-	_add_ripple(p, 0.0, SPAWN_RADIUS * 0.5, 4.3, b.color, 3.0, 0.0)
+	_add_ripple(p, 0.0, SPAWN_RADIUS * 0.5, 4.3, b.color, 6.0, 0.0)
 	ripples[-1]["outside"] = true
 	_play_note(b.step)
 
@@ -975,24 +975,21 @@ func _save_best(clear := false) -> void:
 	cfg.save(SAVE_PATH)
 
 
-# 受けた所の波紋: 盾の円より外側の部分だけ描く（中央のキャラに重ならないように）
+# 受けた所の波紋: 盾の円より外側の部分だけ描く（中央のキャラに重ならないように）。
+# 盾に近づくほど少しずつ消えるようにして、切れ目が目立たないようにする。
 func _draw_ripple_outside(pos: Vector2, r: float, col: Color, w: float) -> void:
 	var c := _center()
 	var inner := wall_r + LINE_W * 2.0
 	var seg := 96
-	var run := PackedVector2Array()
+	var pts := PackedVector2Array()
+	var fade := PackedFloat32Array()
 	for i in seg + 1:
 		var p := pos + Vector2.from_angle(TAU * i / seg) * r
-		if p.distance_to(c) >= inner:
-			run.append(p)
-		else:
-			_draw_run(run, col, w)
-			run = PackedVector2Array()
-	_draw_run(run, col, w)
-
-
-func _draw_run(run: PackedVector2Array, col: Color, w: float) -> void:
-	if run.size() < 2:
-		return
-	draw_polyline(run, Color(col, col.a * 0.25), w * 3.0, true)
-	draw_polyline(run, col, w, true)
+		pts.append(p)
+		fade.append(smoothstep(inner, inner + 45.0, p.distance_to(c)))
+	# 外側ほど薄くなる光を何層か重ねて、縁を柔らかくぼかす。全体はやや薄め
+	for layer in [[5.0, 0.06], [3.2, 0.10], [2.0, 0.16], [1.0, 0.45]]:
+		var cols := PackedColorArray()
+		for f in fade:
+			cols.append(Color(col, col.a * layer[1] * f))
+		draw_polyline_colors(pts, cols, w * layer[0], true)
