@@ -1,0 +1,7 @@
+# Godot のキャッシュ・インポート結果（開けば自動で作り直される）
+.godot/
+*.tmp
+
+# 書き出したexe（GitHub の Releases に添付して配る）
+export/*
+!export/.gdignore
