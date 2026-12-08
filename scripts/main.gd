@@ -6,8 +6,6 @@ extends Node2D
 # ---------------- 調整用パラメータ ----------------
 const ROT_SPEED_DEG := 330.0      # 回転の速さ（度/秒）
 const WALL_HALF_DEG := 36.0       # 開始時の、壁 1 枚が受けられる角度の半分
-const WALL_SHRINK := 0.9          # 1 分ごとに盾の角度をこの倍率に（1割ずつ小さく）
-const WALL_HALF_MIN := 10.0       # 盾がこれより小さくはならない
 const SAFE_RATIO := 0.72          # 公平さチェックでは盾を少し小さめに見積もる
 const SYMMETRIC_CHANCE := 0.4     # パターンが 180 度対称版になる確率
 const REACT_MARGIN := 0.10        # 公平さチェックで足す反応時間（秒）
@@ -108,9 +106,9 @@ func _make_pattern(t: float) -> Array:
 	return steps
 
 
-# その時刻での盾の角度の半分（度）。1 分ごとに 1 割ずつ小さくなる。
-func wall_half_at(t: float) -> float:
-	return maxf(WALL_HALF_DEG * pow(WALL_SHRINK, floor(t / 60.0)), WALL_HALF_MIN)
+# その時刻での盾の角度の半分（度）。盾の大きさはずっと同じ（縮小は廃止）。
+func wall_half_at(_t: float) -> float:
+	return WALL_HALF_DEG
 
 
 # ---------------- 状態 ----------------
@@ -124,6 +122,7 @@ var balls: Array = []
 var pending: Array = []
 var last_arrive := 0.0
 var last_angle := 0.0
+var last_color_idx := -1
 var sparks: Array = []
 var ripples: Array = []
 var wall_half := WALL_HALF_DEG    # 今の盾の角度の半分（度）。縮むときは少しかけて縮める
@@ -148,6 +147,16 @@ var debug_symmetric := false
 var shot_at := -1.0
 var shot_path := ""
 
+# 曲モード
+var music_mode := false
+var mmap: MusicMap = null
+var music_player: AudioStreamPlayer
+var plan_done := false            # 曲の最後まで予定を入れ終わった
+var cleared := false
+var minute_count := 0
+var free_clock := false           # 確認用: 曲の再生位置に合わせず、フレームの時間だけで進める
+var dump_plan := false
+
 var timer_label: Label
 var over_label: Label
 var sub_label: Label
@@ -169,11 +178,21 @@ func _ready() -> void:
 			var parts := a.substr(7).split(":", true, 1)
 			shot_at = float(parts[0])
 			shot_path = parts[1]
+		if a.begins_with("--music="):  # 確認用: 曲を直接指定して曲モードで始める
+			_debug_load_music(a.substr(8))
+		if a == "--dump-plan":
+			dump_plan = true
+		if a == "--free-clock":
+			free_clock = true
 	wall_r = WALL_RADIUS
 	face_r = FACE_RADIUS
+	music_mode = Settings.music_mode and not Settings.music.is_empty() and Settings.music_stream != null
+	if music_mode:
+		mmap = MusicMap.new(Settings.music)
 	_build_ui()
 	_build_sfx()
 	_build_bgm()
+	_build_music()
 	_load_best()
 	_start()
 	if flow_test:
@@ -258,36 +277,69 @@ func _start() -> void:
 	sparks.clear()
 	ripples.clear()
 	next_minute = 60.0
+	minute_count = 0
 	wall_half = WALL_HALF_DEG
 	ring_flash = 0.0
-	_bgm_start()
 	killer = null
 	flash = 0.0
 	new_best = false
+	plan_done = false
+	cleared = false
 	last_arrive = FIRST_ARRIVAL - 2.0 * beat(0.0)
 	last_angle = randf() * TAU
 	over_label.visible = false
 	sub_label.visible = false
+	if music_mode:
+		next_minute = _music_minute(60.0)
+		music_player.play(0.0)
+	else:
+		_bgm_start()
+
+
+func _stop_audio() -> void:
+	for p in bgm_players:
+		p.stop()
+	if music_player != null:
+		music_player.stop()
 
 
 func _game_over(b) -> void:
 	playing = false
-	for p in bgm_players:
-		p.stop()
+	_stop_audio()
 	over_time = 0.0
 	killer = b
 	flash = 1.0 if Settings.flash else 0.0
-	if elapsed > best:
-		best = elapsed
-		new_best = true
-		_save_best()
-	over_label.visible = true
-	sub_label.visible = true
-	sub_label.text = "TIME  %s%s\nBEST  %s\n\nSPACE : RETRY      ESC : TITLE" % [
-		_fmt(elapsed), "   NEW!" if new_best else "", _fmt(best)]
+	_finish(false)
 	if autoplay:
 		print("AUTOPLAY GAME OVER at %.2f s" % elapsed)
 		get_tree().quit()
+
+
+# 曲の最後まで生き残った
+func _clear() -> void:
+	playing = false
+	cleared = true
+	over_time = 0.0
+	_finish(true)
+	if autoplay:
+		print("AUTOPLAY CLEAR at %.2f s (song %.2f s)" % [elapsed, mmap.duration])
+		get_tree().quit()
+
+
+func _finish(clear: bool) -> void:
+	if elapsed > best or (clear and music_mode and not Settings.music_best(Settings.music.path).clear):
+		best = maxf(best, elapsed)
+		new_best = true
+		_save_best(clear)
+	over_label.text = "CLEAR!" if clear else "GAME OVER"
+	over_label.add_theme_color_override("font_color", Color("00f0ff") if clear else Color("ff2b4a"))
+	over_label.visible = true
+	sub_label.visible = true
+	var song := ""
+	if music_mode:
+		song = "%s\n" % Settings.music.path.get_file().get_basename()
+	sub_label.text = "%sTIME  %s%s\nBEST  %s\n\nSPACE : RETRY      ESC : TITLE" % [
+		song, _fmt(elapsed), "   NEW!" if new_best else "", _fmt(best)]
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -340,6 +392,8 @@ func _set_paused(p: bool) -> void:
 	paused = p
 	for pl in bgm_players:
 		pl.stream_paused = p
+	if music_player != null:
+		music_player.stream_paused = p
 	pause_label.visible = p
 
 
@@ -348,6 +402,8 @@ func _process(delta: float) -> void:
 		return
 	if playing:
 		elapsed += delta
+		if music_mode:
+			_sync_music_clock(delta)
 		var dir := 0.0
 		if autoplay:
 			dir = _autoplay_dir(delta)
@@ -358,21 +414,27 @@ func _process(delta: float) -> void:
 				dir += 1.0   # 右回転（時計回り）
 		char_rot = wrapf(char_rot + deg_to_rad(ROT_SPEED_DEG) * dir * delta, -PI, PI)
 		wall_half = move_toward(wall_half, wall_half_at(elapsed), 12.0 * delta)
-		_bgm_update(delta)
+		if not music_mode:
+			_bgm_update(delta)
 		_plan()
 		_spawn_pending()
 		_move_balls(delta)
 		if playing and elapsed >= next_minute:
-			next_minute += 60.0
+			minute_count += 1
+			next_minute = _music_minute(60.0 * (minute_count + 1)) if music_mode else next_minute + 60.0
 			_minute_ripple()
+		if playing and music_mode and plan_done and balls.is_empty() and pending.is_empty() \
+				and elapsed >= mmap.duration - 0.05:
+			_clear()
 		if autoplay:
 			if shot_at > 0.0 and elapsed >= shot_at:
 				shot_at = -1.0
 				get_viewport().get_texture().get_image().save_png(shot_path)
 				print("SHOT saved: ", shot_path)
 			if elapsed >= next_report:
-				print("AUTOPLAY t=%.0f s  balls=%d" % [elapsed, balls.size()])
-				next_report += 30.0
+				print("AUTOPLAY t=%.0f s  balls=%d%s" % [elapsed, balls.size(),
+					("  audio_pos=%.3f" % music_player.get_playback_position()) if music_mode else ""])
+				next_report += 10.0 if music_mode else 30.0
 			if elapsed >= autoplay_limit:
 				print("AUTOPLAY SURVIVED %.2f s" % elapsed)
 				get_tree().quit()
@@ -392,7 +454,7 @@ func _process(delta: float) -> void:
 	flash = maxf(flash - delta * 2.0, 0.0)
 	ring_flash = maxf(ring_flash - delta * 0.8, 0.0)
 
-	timer_label.text = _fmt(elapsed)
+	timer_label.text = _fmt(maxf(elapsed, 0.0))
 	queue_redraw()
 
 
@@ -403,8 +465,11 @@ func _travel() -> float:
 
 func _plan() -> void:
 	var horizon := elapsed + _travel() / base_speed(elapsed) + 0.3
-	while last_arrive < horizon:
-		_plan_event()
+	while last_arrive < horizon and not plan_done:
+		if music_mode:
+			_plan_event_music()
+		else:
+			_plan_event()
 
 
 # 壁は左右対称なので、角度の差は 180 度周期で見る。
@@ -429,7 +494,7 @@ func _plan_event() -> void:
 	var t := last_arrive
 	var b := beat(t)
 	var spd := base_speed(t)
-	var col: Color = NEON[randi() % NEON.size()]
+	var col := _next_color()
 	var base := randf() * TAU
 	var mirror := 1.0 if randf() < 0.5 else -1.0
 	var steps := _make_pattern(t)
@@ -445,12 +510,129 @@ func _plan_event() -> void:
 		_commit(a, at)
 
 
+# 色は直前のパターンと同じにならないように選ぶ
+func _next_color() -> Color:
+	var ci := randi() % (NEON.size() - 1)
+	if last_color_idx >= 0 and ci >= last_color_idx:
+		ci += 1
+	last_color_idx = ci
+	return NEON[ci]
+
+
+# ---------------- 曲モードの出題 ----------------
+# パターンは小節の頭（盛り上がっている所では小節の真ん中も）から始め、玉は拍の格子の上に着弾させる。
+# 静かな小節には出さない。玉の間隔（何拍刻みか）は、曲の BPM と今の難しさ・盛り上がりから選ぶ。
+func _plan_event_music() -> void:
+	var bl := mmap.beat_len()
+	var earliest := maxf(last_arrive + 2.0 * beat(last_arrive), FIRST_ARRIVAL)
+	var start := _next_pattern_start(earliest)
+	if start < 0.0:
+		plan_done = true
+		return
+	var bar := mmap.bar_at(start + 0.001)
+	var lvl := mmap.level(bar)
+	var sub := _music_sub(start, lvl)
+	var grid := maxf(sub * 0.5, 0.25)
+	var spd := base_speed(start)
+	var col := _next_color()
+	var base := randf() * TAU
+	var mirror := 1.0 if randf() < 0.5 else -1.0
+	var steps := _make_pattern(start)
+	for i in steps.size():
+		var s: Array = steps[i]
+		var a: float = base + mirror * deg_to_rad(s[0])
+		var desired: float = start if i == 0 else last_arrive + s[1] * sub * bl
+		var at := mmap.quantize_up(_fair_time(a, desired, spd), grid)
+		if at > mmap.duration - 0.3 or mmap.quiet(mmap.bar_at(at + 0.001)):
+			if i == 0:
+				last_arrive = at   # このパターンは出さずに先へ
+			break
+		_add_ball(a, at, spd, col, i)
+		if s[2]:
+			_add_ball(a + PI, at, spd, col, i)
+		_commit(a, at)
+
+
+# earliest 以降で、パターンを始められる最初の時刻（小節の頭、盛り上がっていれば小節の真ん中も）。無ければ -1
+func _next_pattern_start(earliest: float) -> float:
+	var bar := mmap.bar_at(earliest - 0.001)
+	while mmap.bar_start(bar) < mmap.duration - mmap.bar_len() * 0.5:
+		if not mmap.quiet(bar):
+			var t0 := mmap.bar_start(bar)
+			if t0 >= earliest - 0.001:
+				return t0
+			var mid := t0 + mmap.bar_len() * 0.5
+			if mmap.level(bar) >= 0.75 and mid >= earliest - 0.001:
+				return mid
+		bar += 1
+	return -1.0
+
+
+# 玉と玉の間を何拍にするか（2 / 1 / 0.5 / 0.25 拍）。盛り上がっている小節ほど細かく。
+func _music_sub(t: float, lvl: float) -> float:
+	var bl := mmap.beat_len()
+	var target := beat(t) * lerpf(1.6, 0.9, clampf((lvl - 0.3) / 0.6, 0.0, 1.0))
+	var best_sub := 1.0
+	var best_err := INF
+	for s in [2.0, 1.0, 0.5, 0.25]:
+		if s * bl < 0.11:
+			continue
+		var err := absf(log(s * bl / target))
+		if err < best_err:
+			best_err = err
+			best_sub = s
+	return best_sub
+
+
+# m 秒を過ぎて最初の小節の頭（1 分ごとの波紋を小節にそろえる）
+func _music_minute(m: float) -> float:
+	return mmap.bar_start(mmap.bar_at(m - 0.001) + 1)
+
+
+# ゲームの時計を、実際に聞こえている曲の位置に合わせる（少しずつ寄せて、ガクッと飛ばないように）
+func _sync_music_clock(delta: float) -> void:
+	if free_clock or not music_player.playing:
+		return
+	var heard := music_player.get_playback_position() + AudioServer.get_time_since_last_mix() \
+		- AudioServer.get_output_latency()
+	var diff := heard - elapsed
+	if absf(diff) > 0.1:
+		elapsed = heard
+	else:
+		elapsed += diff * minf(1.0, delta * 8.0)
+
+
+func _build_music() -> void:
+	music_player = AudioStreamPlayer.new()
+	music_player.bus = "BGM"
+	music_player.volume_db = -4.0
+	if music_mode:
+		music_player.stream = Settings.music_stream
+	add_child(music_player)
+
+
+func _debug_load_music(path: String) -> void:
+	var d := Settings.load_music_cache(path)
+	if d.is_empty():
+		d = MusicAnalyzer.new().run(path)
+		if not d.ok:
+			push_error("music analyze failed: " + str(d.get("error")))
+			return
+	Settings.music = d
+	Settings.music_stream = MusicAnalyzer.load_stream(path)
+	Settings.music_mode = true
+	print("MUSIC bpm=%.3f offset=%.3f bar_phase=%d duration=%.1f" % [d.bpm, d.offset, d.bar_phase, d.duration])
+
+
 func _commit(a: float, at: float) -> void:
 	last_angle = wrapf(a, -PI, PI)
 	last_arrive = at
 
 
 func _add_ball(a: float, arrive: float, spd: float, col: Color, step: int) -> void:
+	if music_mode and dump_plan:   # 確認用: 玉が何拍目に届くかを表示
+		var bi := (arrive - mmap.offset) / mmap.beat_len()
+		print("BALL t=%.3f beat=%.3f bar=%d lvl=%.2f step=%d" % [arrive, bi, mmap.bar_at(arrive + 0.001), mmap.level(mmap.bar_at(arrive + 0.001)), step])
 	# 出現時刻が過去にならないよう、必要なら少し速くする
 	var remain := arrive - elapsed
 	if remain > 0.05:
@@ -626,13 +808,27 @@ func _draw() -> void:
 			var tp: Vector2 = c + dir * (b.r + k * b.speed * 0.014)
 			draw_circle(tp, BALL_RADIUS * (1.0 - k * 0.13), Color(col, 0.16 * (1.0 - k / 6.0) * alpha))
 		var p: Vector2 = c + dir * b.r
-		draw_circle(p, BALL_RADIUS * 2.8, Color(col, 0.10 * alpha))
-		draw_circle(p, BALL_RADIUS * 1.8, Color(col, 0.25 * alpha))
-		draw_circle(p, BALL_RADIUS, Color(col, alpha))
-		draw_circle(p, BALL_RADIUS * 0.45, Color(1, 1, 1, alpha))
+		if b.step == 0 and Settings.guide:
+			# パターンの先頭の玉: 少し大きく明るく、白い輪つき
+			var lead := col.lightened(0.35)
+			draw_circle(p, BALL_RADIUS * 3.6, Color(lead, 0.14 * alpha))
+			draw_circle(p, BALL_RADIUS * 2.2, Color(lead, 0.32 * alpha))
+			draw_arc(p, BALL_RADIUS * 1.9, 0.0, TAU, 32, Color(1, 1, 1, 0.75 * alpha), 1.5, true)
+			draw_circle(p, BALL_RADIUS * 1.2, Color(lead, alpha))
+			draw_circle(p, BALL_RADIUS * 0.7, Color(1, 1, 1, alpha))
+		else:
+			draw_circle(p, BALL_RADIUS * 2.8, Color(col, 0.10 * alpha))
+			draw_circle(p, BALL_RADIUS * 1.8, Color(col, 0.25 * alpha))
+			draw_circle(p, BALL_RADIUS, Color(col, alpha))
+			draw_circle(p, BALL_RADIUS * 0.45, Color(1, 1, 1, alpha))
+
+	if music_mode:   # 曲の進み具合（タイマーの下の細い線）
+		var k := clampf(elapsed / mmap.duration, 0.0, 1.0)
+		draw_line(Vector2(490, 74), Vector2(790, 74), Color(1, 1, 1, 0.15), 2.0)
+		draw_line(Vector2(490, 74), Vector2(490 + 300 * k, 74), Color("00f0ff"), 2.0)
 
 	var tint := Color(1, 1, 1)
-	if not playing:
+	if not playing and not cleared:
 		tint = Color(1, 0.35, 0.4)
 	_draw_character(c, char_rot, tint)
 
@@ -666,14 +862,21 @@ func _fmt(t: float) -> String:
 
 
 func _load_best() -> void:
+	if music_mode:   # 曲モードは曲ごとの自己ベスト
+		best = Settings.music_best(Settings.music.path).time
+		return
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
 		best = float(cfg.get_value("score", "best", 0.0))
 
 
-func _save_best() -> void:
+func _save_best(clear := false) -> void:
 	if autoplay or flow_test:
 		return
+	if music_mode:
+		Settings.save_music_best(Settings.music.path, best, clear)
+		return
 	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)   # 曲ごとの記録も同じファイルにあるので、読んでから書き換える
 	cfg.set_value("score", "best", best)
 	cfg.save(SAVE_PATH)

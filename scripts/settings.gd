@@ -19,9 +19,18 @@ var resolution_index := RESOLUTIONS.find(DEFAULT_SIZE)
 var fullscreen := false
 var vsync := true
 var flash := true            # 画面全体が光る演出（1分ごとの波紋・ゲームオーバーの赤）
+var guide := false           # ガイド: パターンの先頭の玉を明るく目立たせる（既定はオフ）
 var master_volume := 80      # 0〜100
 var bgm_volume := 80
 var se_volume := 80
+
+# ---- 曲モード ----
+const MUSIC_DIR := "user://music"     # 曲ごとの解析結果（.bin）
+const BEST_PATH := "user://best.cfg"
+var music_mode := false               # true なら選んだ曲に合わせて遊ぶ
+var music: Dictionary = {}            # 選んでいる曲の解析結果（手直しした BPM なども含む）
+var music_stream: AudioStream = null  # 読み込み済みの曲
+var last_music_path := ""             # 前回選んだ曲（次に開いた時にすぐ使えるように）
 
 
 var flow_stage := 0              # 確認用（--flow-test）の進み具合
@@ -120,9 +129,11 @@ func save_settings() -> void:
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("display", "vsync", vsync)
 	cfg.set_value("display", "flash", flash)
+	cfg.set_value("display", "guide", guide)
 	cfg.set_value("audio", "master", master_volume)
 	cfg.set_value("audio", "bgm", bgm_volume)
 	cfg.set_value("audio", "se", se_volume)
+	cfg.set_value("music", "last_path", last_music_path)
 	cfg.save(PATH)
 
 
@@ -145,9 +156,12 @@ func load_settings() -> void:
 	fullscreen = _get_bool(cfg, "display", "fullscreen", false)
 	vsync = _get_bool(cfg, "display", "vsync", true)
 	flash = _get_bool(cfg, "display", "flash", true)
+	guide = _get_bool(cfg, "display", "guide", false)
 	master_volume = clampi(_get_int(cfg, "audio", "master", 80), 0, 100)
 	bgm_volume = clampi(_get_int(cfg, "audio", "bgm", 80), 0, 100)
 	se_volume = clampi(_get_int(cfg, "audio", "se", 80), 0, 100)
+	var lp = cfg.get_value("music", "last_path", "") if cfg.has_section_key("music", "last_path") else ""
+	last_music_path = lp if lp is String else ""
 
 
 func _get_int(cfg: ConfigFile, sec: String, key: String, def: int) -> int:
@@ -162,3 +176,47 @@ func _get_bool(cfg: ConfigFile, sec: String, key: String, def: bool) -> bool:
 	if v is bool:
 		return v
 	return def
+
+
+# ---------------- 曲モード: 解析結果の保存と、曲ごとの自己ベスト ----------------
+func music_cache_file(path: String) -> String:
+	return MUSIC_DIR + "/" + MusicAnalyzer.cache_key(path) + ".bin"
+
+
+func load_music_cache(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(music_cache_file(path), FileAccess.READ)
+	if f == null:
+		return {}
+	var d = f.get_var()
+	if d is Dictionary and d.get("ok", false) and d.has("bpm") and d.has("energy"):
+		d["path"] = path
+		return d
+	return {}
+
+
+func save_music_cache(d: Dictionary) -> void:
+	DirAccess.make_dir_recursive_absolute(MUSIC_DIR)
+	var f := FileAccess.open(music_cache_file(d.path), FileAccess.WRITE)
+	if f != null:
+		f.store_var(d)
+
+
+func music_best(path: String) -> Dictionary:
+	var cfg := ConfigFile.new()
+	cfg.load(BEST_PATH)
+	var key := MusicAnalyzer.cache_key(path)
+	var t = cfg.get_value("music", key, 0.0) if cfg.has_section_key("music", key) else 0.0
+	var c = cfg.get_value("music_clear", key, false) if cfg.has_section_key("music_clear", key) else false
+	return {"time": float(t) if (t is float or t is int) else 0.0, "clear": c is bool and c}
+
+
+func save_music_best(path: String, t: float, clear: bool) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(BEST_PATH)
+	var key := MusicAnalyzer.cache_key(path)
+	cfg.set_value("music", key, t)
+	if clear:
+		cfg.set_value("music_clear", key, true)
+	cfg.save(BEST_PATH)
