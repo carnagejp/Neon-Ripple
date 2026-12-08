@@ -780,7 +780,9 @@ func _burst(b) -> void:
 		sparks.append({"pos": p, "vel": dir * randf_range(80.0, 260.0),
 			"life": randf_range(0.6, 1.0), "color": b.color})
 	# 受けた所に小さな光の波紋
-	_add_ripple(p, 0.0, 36.0, 0.45, b.color, 3.0, 0.0)
+	# フィールドの半分くらいまで、ゆっくり広がる（盾の内側には描かない）
+	_add_ripple(p, 0.0, SPAWN_RADIUS * 0.5, 4.3, b.color, 3.0, 0.0)
+	ripples[-1]["outside"] = true
 	_play_note(b.step)
 
 
@@ -930,6 +932,9 @@ func _draw() -> void:
 		var r: float = lerpf(rp.start_r, rp.max_r, 1.0 - pow(1.0 - k, 3.0))   # 最初速く、だんだんゆっくり広がる
 		var a: float = (1.0 - k) * (1.0 - k)
 		var w: float = rp.width * (1.0 - k * 0.6)
+		if rp.get("outside", false):
+			_draw_ripple_outside(rp.pos, r, Color(rp.color, a), w)
+			continue
 		draw_arc(rp.pos, r, 0.0, TAU, 96, Color(rp.color, a * 0.25), w * 3.0, true)
 		draw_arc(rp.pos, r, 0.0, TAU, 96, Color(rp.color, a), w, true)
 
@@ -968,3 +973,26 @@ func _save_best(clear := false) -> void:
 	cfg.load(SAVE_PATH)   # 曲ごとの記録も同じファイルにあるので、読んでから書き換える
 	cfg.set_value("score", "best", best)
 	cfg.save(SAVE_PATH)
+
+
+# 受けた所の波紋: 盾の円より外側の部分だけ描く（中央のキャラに重ならないように）
+func _draw_ripple_outside(pos: Vector2, r: float, col: Color, w: float) -> void:
+	var c := _center()
+	var inner := wall_r + LINE_W * 2.0
+	var seg := 96
+	var run := PackedVector2Array()
+	for i in seg + 1:
+		var p := pos + Vector2.from_angle(TAU * i / seg) * r
+		if p.distance_to(c) >= inner:
+			run.append(p)
+		else:
+			_draw_run(run, col, w)
+			run = PackedVector2Array()
+	_draw_run(run, col, w)
+
+
+func _draw_run(run: PackedVector2Array, col: Color, w: float) -> void:
+	if run.size() < 2:
+		return
+	draw_polyline(run, Color(col, col.a * 0.25), w * 3.0, true)
+	draw_polyline(run, col, w, true)
