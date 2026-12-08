@@ -190,7 +190,8 @@ func load_music_cache(path: String) -> Dictionary:
 	if f == null:
 		return {}
 	var d = f.get_var()
-	if d is Dictionary and d.get("ok", false) and d.has("bpm") and d.has("energy"):
+	if d is Dictionary and d.get("ok", false) and d.has("bpm") and d.has("energy") \
+			and int(d.get("version", 1)) >= MusicAnalyzer.VERSION:
 		d["path"] = path
 		return d
 	return {}

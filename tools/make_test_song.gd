@@ -7,7 +7,7 @@ const RATE := 44100
 
 var bpm := 128.0
 var offset := 0.37
-var swing := 0.0
+var syncopate := false   # --syncopate: キックをシンコペーション（裏拍）のリズムにする
 
 
 func _init() -> void:
@@ -19,6 +19,8 @@ func _init() -> void:
 			bpm = float(a.substr(6))
 		if a.begins_with("--offset="):
 			offset = float(a.substr(9))
+		if a == "--syncopate":
+			syncopate = true
 	var beat := 60.0 / bpm
 	var sections := [[4, false], [16, true], [4, false], [16, true]]
 	var bars := 0
@@ -37,10 +39,11 @@ func _init() -> void:
 			# パッド（コード）: どの小節でも小さく鳴る
 			_pad(buf, t0, 4 * beat, [220.0, 277.18, 329.63] if (bar + b) % 2 == 0 else [196.0, 246.94, 293.66], 0.05)
 			if full:
-				for k in 4:
-					_kick(buf, t0 + k * beat, 0.9 if k == 0 else 0.7)
-					if k % 2 == 1:
-						_snare(buf, t0 + k * beat, 0.45)
+				var kicks := [0.0, 1.5, 2.5, 3.25] if syncopate and (bar + b) % 2 == 1 else ([0.0, 0.75, 2.0, 2.75] if syncopate else [0.0, 1.0, 2.0, 3.0])
+				for k in kicks:
+					_kick(buf, t0 + k * beat, 0.9 if k == 0.0 else 0.7)
+				for k in [1, 3]:
+					_snare(buf, t0 + k * beat, 0.45)
 				for k in 8:
 					_hat(buf, t0 + k * beat * 0.5, 0.18 if k % 2 == 1 else 0.10)
 				_bass(buf, t0, beat * 1.8, 55.0, 0.35)

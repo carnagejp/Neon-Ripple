@@ -10,6 +10,7 @@ const FPS := SR / HOP        # 1 秒あたりのコマ数（約 86）
 const ENERGY_FPS := 20.0     # 保存する音量の細かさ（1 秒あたり）
 const MIN_BPM := 70.0
 const MAX_BPM := 190.0
+const VERSION := 2             # 解析結果の形式（変えたら古い保存結果は解析し直す）
 
 var progress := 0.0
 var cancel := false
@@ -128,6 +129,9 @@ func run(path: String) -> Dictionary:
 	var offset := fposmod(best.phase, period)
 	progress = 0.92
 
+	# ---- 3.5 音の粒（打音）を一つずつ: 時刻・強さ・どの帯域の音か（0=低音 1=中音 2=高音） ----
+	var onsets := _onset_events(peaks, low_flux, mid_flux, high_flux)
+
 	# ---- 4. 小節の頭（4 拍のうちどれか） ----
 	# 低音の立ち上がりが強い拍と、音量がぐっと上がる拍を小節の頭とみなす
 	var n_beats := int((n_hops / FPS - offset) / period)
@@ -171,6 +175,8 @@ func run(path: String) -> Dictionary:
 		"confidence": best.score,
 		"energy": energy,
 		"onset": onset,
+		"onsets": onsets,
+		"version": VERSION,
 		"energy_fps": FPS / step,
 	}
 
@@ -324,3 +330,39 @@ func _phase_mean(peaks: Array, period: float, center: float) -> float:
 	if wsum > 0.0:
 		return center + acc / wsum
 	return center
+
+
+# 山を 50 ミリ秒以内で間引き（強い方を残す）、強さを 0〜1 くらいにそろえ、帯域を決める。
+# 返り値は [時刻, 強さ, 帯域] を 3 つずつ並べた配列。
+func _onset_events(peaks: Array, lf: PackedFloat32Array, mf: PackedFloat32Array, hf: PackedFloat32Array) -> PackedFloat32Array:
+	var kept: Array = []
+	for p in peaks:
+		if not kept.is_empty() and p.x - kept[-1].x < 0.05:
+			if p.y > kept[-1].y:
+				kept[-1] = p
+			continue
+		kept.append(p)
+	var vals: Array = []
+	for p in kept:
+		vals.append(p.y)
+	vals.sort()
+	var ref: float = vals[int((vals.size() - 1) * 0.95)] if vals.size() > 0 else 1.0
+	var out := PackedFloat32Array()
+	var n := lf.size()
+	for p in kept:
+		var i := int(p.x * FPS)
+		var b := [0.0, 0.0, 0.0]
+		for j in range(i - 1, i + 2):
+			if j >= 0 and j < n:
+				b[0] = maxf(b[0], lf[j])
+				b[1] = maxf(b[1], mf[j])
+				b[2] = maxf(b[2], hf[j])
+		var band := 0
+		if b[1] > b[band]:
+			band = 1
+		if b[2] > b[band]:
+			band = 2
+		out.append(p.x)
+		out.append(minf(p.y / ref, 1.5))
+		out.append(band)
+	return out

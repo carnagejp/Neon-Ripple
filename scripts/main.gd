@@ -291,6 +291,7 @@ func _start() -> void:
 	sub_label.visible = false
 	if music_mode:
 		next_minute = _music_minute(60.0)
+		_build_chart()
 		music_player.play(0.0)
 	else:
 		_bgm_start()
@@ -520,68 +521,155 @@ func _next_color() -> Color:
 
 
 # ---------------- 曲モードの出題 ----------------
-# パターンは小節の頭（盛り上がっている所では小節の真ん中も）から始め、玉は拍の格子の上に着弾させる。
-# 静かな小節には出さない。玉の間隔（何拍刻みか）は、曲の BPM と今の難しさ・盛り上がりから選ぶ。
-func _plan_event_music() -> void:
+# パターンは使わない。解析で拾った「音の粒（打音）」1 つ 1 つに玉を 1 つ対応させ、その音が鳴る瞬間に盾に届かせる。
+# - 強い音から優先して選び、今の難しさで決まる最小間隔より詰まる音は間引く
+# - 小節の頭・拍の上の音はひいきする。拍の格子に近い音は格子ぴったりにそろえる
+# - 向きは音の種類で決める: 高音(ハイハット等)=同じ向きに小さく / 中音(スネア等)=逆向きに中くらい / 低音(キック等)=大きく
+#   強い低音が小節の頭に来たら左右同時（180度対称）
+# - どの玉も、回転の速さで間に合う角度しか動かさない（無理な配置にしない）
+const MUSIC_REL_MIN := 0.1       # 周り(±3秒)で一番強い音に比べて、これより弱い音は使わない
+const MUSIC_SNAP := 0.03          # 拍の格子(1/4拍)からこれ以内の音は格子にそろえる（秒）
+
+var chart: Array = []             # [{t, angle, pair, color, step}]
+var chart_i := 0
+
+
+func _music_min_gap(t: float) -> float:
+	return beat(t) * 0.9
+
+
+func _build_chart() -> void:
+	chart.clear()
+	chart_i = 0
+	var m: Dictionary = Settings.music
+	var ev: PackedFloat32Array = m.get("onsets", PackedFloat32Array())
 	var bl := mmap.beat_len()
-	var earliest := maxf(last_arrive + 2.0 * beat(last_arrive), FIRST_ARRIVAL)
-	var start := _next_pattern_start(earliest)
-	if start < 0.0:
+	# 手直しした「タイミング」の分だけ、音の時刻もずらす
+	var shift: float = fposmod(m.offset - m.auto_offset + bl * 0.5, bl) - bl * 0.5
+	var n := ev.size() / 3
+	var times := PackedFloat32Array()
+	var strengths := PackedFloat32Array()
+	var bands := PackedInt32Array()
+	for i in n:
+		times.append(ev[i * 3] + shift)
+		strengths.append(ev[i * 3 + 1])
+		bands.append(int(ev[i * 3 + 2]))
+
+	# 1. 候補: 静かな小節・曲の頭と終わりを除き、周りに比べて弱すぎる音も除く
+	var cand: Array = []
+	var lo := 0
+	var hi := 0
+	for i in n:
+		var t := times[i]
+		if t < FIRST_ARRIVAL or t > mmap.duration - 0.3 or mmap.quiet(mmap.bar_at(t + 0.06)):
+			continue
+		# 強い音の直後（0.15秒以内）の弱い音は、その音の余韻とみなして使わない
+		var masked := false
+		var j0 := i - 1
+		while j0 >= 0 and times[j0] > t - 0.15:
+			if strengths[j0] > strengths[i] * 2.5:
+				masked = true
+			j0 -= 1
+		if masked:
+			continue
+		while lo < n and times[lo] < t - 3.0:
+			lo += 1
+		hi = maxi(hi, i)
+		while hi + 1 < n and times[hi + 1] <= t + 3.0:
+			hi += 1
+		var local := 0.0
+		for j in range(lo, hi + 1):
+			local = maxf(local, strengths[j])
+		if strengths[i] < MUSIC_REL_MIN * local:
+			continue
+		var pos := (t - mmap.offset) / bl                 # 何拍目か
+		var on_beat := absf(pos - round(pos)) * bl < 0.05
+		var bar_pos := (t - mmap.bar_start(0)) / mmap.bar_len()
+		var on_bar := absf(bar_pos - round(bar_pos)) * mmap.bar_len() < 0.06
+		var pri := strengths[i] * (1.6 if on_bar else (1.25 if on_beat else 1.0))
+		cand.append({"t": t, "s": strengths[i], "band": bands[i], "pri": pri, "on_bar": on_bar})
+
+	# 2. 強い（優先度の高い）音から順に、詰まりすぎない物だけ採用
+	cand.sort_custom(func(a, b): return a.pri > b.pri)
+	var taken: Array = []          # 時刻順に並べて持つ
+	var taken_t := PackedFloat32Array()
+	for c in cand:
+		var gap := _music_min_gap(c.t)
+		var k := taken_t.bsearch(c.t)
+		if k > 0 and c.t - taken_t[k - 1] < gap:
+			continue
+		if k < taken_t.size() and taken_t[k] - c.t < gap:
+			continue
+		taken_t.insert(k, c.t)
+		taken.insert(k, c)
+
+	# 3. 拍の格子に近い音は格子ぴったりに
+	var q := bl * 0.25
+	for c in taken:
+		var g: float = mmap.offset + round((c.t - mmap.offset) / q) * q
+		if absf(g - c.t) <= MUSIC_SNAP:
+			c.t = g
+
+	# 4. 向きを決める（間に合う範囲で）
+	var angle := randf() * TAU
+	var dir := 1.0 if randf() < 0.5 else -1.0
+	var prev_t := -10.0
+	var bar := -999
+	var col := _next_color()
+	var step := 0
+	var safe := deg_to_rad(WALL_HALF_DEG * SAFE_RATIO)
+	for c in taken:
+		var t: float = c.t
+		if t - prev_t < 0.05:
+			continue
+		var b := mmap.bar_at(t)
+		if b != bar:   # 小節が変わったら色を変え、音階を頭から
+			if bar != -999:
+				col = _next_color()
+			bar = b
+			step = 0
+		var dt := t - prev_t
+		var spd := base_speed(t)
+		var strength := clampf(c.s, 0.0, 1.0)
+		var move := 0.0
+		match int(c.band):
+			2:   # 高音: 同じ向きに小さく
+				move = deg_to_rad(lerpf(10.0, 20.0, strength))
+			1:   # 中音: 向きを反転して中くらい
+				dir = -dir
+				move = deg_to_rad(lerpf(30.0, 60.0, strength))
+			_:   # 低音: 大きく
+				move = deg_to_rad(lerpf(45.0, 90.0, strength))
+				if randf() < 0.3:
+					dir = -dir
+		if prev_t < 0.0:
+			move = 0.0
+		# 回して間に合う角度に収める
+		var can_turn := dt >= TURN_SEPARATION_PX / spd and dt > REACT_MARGIN
+		var limit := 2.0 * safe * 0.9
+		if can_turn:
+			limit = maxf(limit, deg_to_rad(ROT_SPEED_DEG) * (dt - REACT_MARGIN) * 0.85 + 2.0 * safe)
+		move = minf(move, minf(limit, PI * 0.5))
+		angle = wrapf(angle + dir * move, -PI, PI)
+		var pair: bool = c.band == 0 and c.on_bar and strength >= 0.6
+		chart.append({"t": t, "angle": angle, "pair": pair, "color": col, "step": step})
+		step += 1
+		prev_t = t
+	if dump_plan:
+		print("CHART onsets=%d candidates=%d balls=%d" % [n, cand.size(), chart.size()])
+
+
+func _plan_event_music() -> void:
+	if chart_i >= chart.size():
 		plan_done = true
 		return
-	var bar := mmap.bar_at(start + 0.001)
-	var lvl := mmap.level(bar)
-	var sub := _music_sub(start, lvl)
-	var grid := maxf(sub * 0.5, 0.25)
-	var spd := base_speed(start)
-	var col := _next_color()
-	var base := randf() * TAU
-	var mirror := 1.0 if randf() < 0.5 else -1.0
-	var steps := _make_pattern(start)
-	for i in steps.size():
-		var s: Array = steps[i]
-		var a: float = base + mirror * deg_to_rad(s[0])
-		var desired: float = start if i == 0 else last_arrive + s[1] * sub * bl
-		var at := mmap.quantize_up(_fair_time(a, desired, spd), grid)
-		if at > mmap.duration - 0.3 or mmap.quiet(mmap.bar_at(at + 0.001)):
-			if i == 0:
-				last_arrive = at   # このパターンは出さずに先へ
-			break
-		_add_ball(a, at, spd, col, i)
-		if s[2]:
-			_add_ball(a + PI, at, spd, col, i)
-		_commit(a, at)
-
-
-# earliest 以降で、パターンを始められる最初の時刻（小節の頭、盛り上がっていれば小節の真ん中も）。無ければ -1
-func _next_pattern_start(earliest: float) -> float:
-	var bar := mmap.bar_at(earliest - 0.001)
-	while mmap.bar_start(bar) < mmap.duration - mmap.bar_len() * 0.5:
-		if not mmap.quiet(bar):
-			var t0 := mmap.bar_start(bar)
-			if t0 >= earliest - 0.001:
-				return t0
-			var mid := t0 + mmap.bar_len() * 0.5
-			if mmap.level(bar) >= 0.75 and mid >= earliest - 0.001:
-				return mid
-		bar += 1
-	return -1.0
-
-
-# 玉と玉の間を何拍にするか（2 / 1 / 0.5 / 0.25 拍）。盛り上がっている小節ほど細かく。
-func _music_sub(t: float, lvl: float) -> float:
-	var bl := mmap.beat_len()
-	var target := beat(t) * lerpf(1.6, 0.9, clampf((lvl - 0.3) / 0.6, 0.0, 1.0))
-	var best_sub := 1.0
-	var best_err := INF
-	for s in [2.0, 1.0, 0.5, 0.25]:
-		if s * bl < 0.11:
-			continue
-		var err := absf(log(s * bl / target))
-		if err < best_err:
-			best_err = err
-			best_sub = s
-	return best_sub
+	var c: Dictionary = chart[chart_i]
+	chart_i += 1
+	var spd := base_speed(c.t)
+	_add_ball(c.angle, c.t, spd, c.color, c.step)
+	if c.pair:
+		_add_ball(c.angle + PI, c.t, spd, c.color, c.step)
+	_commit(c.angle, c.t)
 
 
 # m 秒を過ぎて最初の小節の頭（1 分ごとの波紋を小節にそろえる）
