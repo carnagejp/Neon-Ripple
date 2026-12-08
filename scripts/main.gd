@@ -30,6 +30,7 @@ const SPEED_START := 57.5       # 開始時の玉の速さ（px/秒）
 const SPEED_STEP := 25.5          # 1 分ごとに上がる速さ
 const SPEED_MAX := 210.0
 const STREAM_SHIFT_DEG := 14.0    # 連打で 1 発ごとにずらす角度
+const BIG_RIPPLE_CHANCE := 0.1   # 玉を受けた時に、大きく広がる波紋になる確率
 # 受けた時の音（ペンタトニック。パターンの何発目かで音が上がっていく）
 const NOTE_HZ := [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]
 
@@ -780,9 +781,13 @@ func _burst(b) -> void:
 		sparks.append({"pos": p, "vel": dir * randf_range(80.0, 260.0),
 			"life": randf_range(0.6, 1.0), "color": b.color})
 	# 受けた所に小さな光の波紋
-	# フィールドの半分くらいまで、ゆっくり広がる（盾の内側には描かない）
-	_add_ripple(p, 0.0, SPAWN_RADIUS * 0.5, 4.3, b.color, 6.0, 0.0)
-	ripples[-1]["outside"] = true
+	if randf() < BIG_RIPPLE_CHANCE:
+		# ときどき: フィールドの半分くらいまで、ゆっくり広がる大きな波紋（盾の内側には描かない）
+		_add_ripple(p, 0.0, SPAWN_RADIUS * 0.5, 4.3, b.color, 6.0, 0.0)
+		ripples[-1]["outside"] = true
+	else:
+		# ふだん: 受けた所に小さな光の波紋
+		_add_ripple(p, 0.0, 36.0, 0.45, b.color, 3.0, 0.0)
 	_play_note(b.step)
 
 
