@@ -272,8 +272,7 @@ func _build_options() -> void:
 		_changed(false)))
 	_row(grid, "効果音音量", _slider(Settings.se_volume, func(v):
 		Settings.se_volume = v
-		_changed(false)
-		_click()))
+		_changed(false)))
 
 	var back := Button.new()
 	back.text = "BACK"
@@ -348,6 +347,7 @@ func _changed(display: bool) -> void:
 		Settings.apply_display()
 	Settings.apply_audio()
 	Settings.save_settings()
+	_click()   # 項目を変えたら、玉を防いだ時と同じ「ポン」を鳴らす（効果音の音量の確認にもなる）
 
 
 func _show_menu() -> void:
