@@ -988,7 +988,7 @@ func _draw_ripple_outside(pos: Vector2, r: float, col: Color, w: float) -> void:
 		pts.append(p)
 		fade.append(smoothstep(inner, inner + 45.0, p.distance_to(c)))
 	# 外側ほど薄くなる光を何層か重ねて、縁を柔らかくぼかす。全体はやや薄め
-	for layer in [[5.0, 0.06], [3.2, 0.10], [2.0, 0.16], [1.0, 0.45]]:
+	for layer in [[5.0, 0.03], [3.2, 0.05], [2.0, 0.08], [1.0, 0.22]]:
 		var cols := PackedColorArray()
 		for f in fade:
 			cols.append(Color(col, col.a * layer[1] * f))
