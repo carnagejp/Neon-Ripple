@@ -761,7 +761,7 @@ func _spawn_pending() -> void:
 	pending = keep
 
 
-const GUIDE_FADE := 0.15        # ガイドの強調が切り替わる時のフェード秒数
+const GUIDE_FADE := 0.3         # ガイドの強調が切り替わる時のフェード秒数
 const FLICKER := 0.18           # 玉の周りの光の明滅の強さ（0 で明滅なし）
 
 # ガイド: 盾に一番早く届く玉を強く、二番目をその半分くらい強調する（左右同時の玉は同じ順位）。
