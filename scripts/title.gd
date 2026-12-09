@@ -260,7 +260,7 @@ func _build_options() -> void:
 		Settings.flash = on
 		_changed(false)))
 
-	_row(grid, "ガイド（先頭の玉を強調）", _check(Settings.guide, func(on):
+	_row(grid, "ガイド（近い玉を強調）", _check(Settings.guide, func(on):
 		Settings.guide = on
 		_changed(false)))
 

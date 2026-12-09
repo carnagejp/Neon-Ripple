@@ -181,6 +181,8 @@ func _ready() -> void:
 			shot_path = parts[1]
 		if a.begins_with("--music="):  # 確認用: 曲を直接指定して曲モードで始める
 			_debug_load_music(a.substr(8))
+		if a == "--guide":   # 確認用: 設定を保存せずにガイドをオンにする
+			Settings.guide = true
 		if a == "--dump-plan":
 			dump_plan = true
 		if a == "--free-clock":
@@ -421,6 +423,7 @@ func _process(delta: float) -> void:
 		_plan()
 		_spawn_pending()
 		_move_balls(delta)
+		_update_guide(delta)
 		if playing and elapsed >= next_minute:
 			minute_count += 1
 			next_minute = _music_minute(60.0 * (minute_count + 1)) if music_mode else next_minute + 60.0
@@ -749,10 +752,37 @@ func _spawn_pending() -> void:
 				"color": p.color,
 				"step": p.step,
 				"passed": false,
+				"glow": 0.0,
 			})
 		else:
 			keep.append(p)
 	pending = keep
+
+
+const GUIDE_FADE := 0.15        # ガイドの強調が切り替わる時のフェード秒数
+
+# ガイド: 盾に一番早く届く玉を強く、二番目をその半分くらい強調する（左右同時の玉は同じ順位）。
+# 順位が変わった時はパッと変えず、少しずつ明るさを移す。
+func _update_guide(delta: float) -> void:
+	var times: Array = []
+	for b in balls:
+		if not b.passed:
+			times.append(b.arrive)
+	times.sort()
+	var first: float = times[0] if times.size() > 0 else INF
+	var second := INF
+	for t in times:
+		if t > first + 0.005:
+			second = t
+			break
+	for b in balls:
+		var target := 0.0
+		if not b.passed:
+			if absf(b.arrive - first) <= 0.005:
+				target = 1.0
+			elif absf(b.arrive - second) <= 0.005:
+				target = 0.5
+		b.glow = move_toward(b.glow, target, delta / GUIDE_FADE)
 
 
 func _move_balls(delta: float) -> void:
@@ -903,19 +933,15 @@ func _draw() -> void:
 			var tp: Vector2 = c + dir * (b.r + k * b.speed * 0.014)
 			draw_circle(tp, BALL_RADIUS * (1.0 - k * 0.13), Color(col, 0.16 * (1.0 - k / 6.0) * alpha))
 		var p: Vector2 = c + dir * b.r
-		if b.step == 0 and Settings.guide:
-			# パターンの先頭の玉: 少し大きく明るく、白い輪つき
-			var lead := col.lightened(0.35)
-			draw_circle(p, BALL_RADIUS * 3.6, Color(lead, 0.14 * alpha))
-			draw_circle(p, BALL_RADIUS * 2.2, Color(lead, 0.32 * alpha))
-			draw_arc(p, BALL_RADIUS * 1.9, 0.0, TAU, 32, Color(1, 1, 1, 0.75 * alpha), 1.5, true)
-			draw_circle(p, BALL_RADIUS * 1.2, Color(lead, alpha))
-			draw_circle(p, BALL_RADIUS * 0.7, Color(1, 1, 1, alpha))
-		else:
-			draw_circle(p, BALL_RADIUS * 2.8, Color(col, 0.10 * alpha))
-			draw_circle(p, BALL_RADIUS * 1.8, Color(col, 0.25 * alpha))
-			draw_circle(p, BALL_RADIUS, Color(col, alpha))
-			draw_circle(p, BALL_RADIUS * 0.45, Color(1, 1, 1, alpha))
+		# ガイド: 強調の度合い g（一番近い玉 1、二番目 0.5、ほかは 0。順位が変わるとフェード）
+		var g: float = b.get("glow", 0.0) if Settings.guide else 0.0
+		var lead := col.lightened(0.35 * g)
+		draw_circle(p, BALL_RADIUS * lerpf(2.8, 3.6, g), Color(lead, lerpf(0.10, 0.14, g) * alpha))
+		draw_circle(p, BALL_RADIUS * lerpf(1.8, 2.2, g), Color(lead, lerpf(0.25, 0.32, g) * alpha))
+		if g > 0.01:
+			draw_arc(p, BALL_RADIUS * 1.9, 0.0, TAU, 32, Color(1, 1, 1, 0.75 * g * alpha), 1.5, true)
+		draw_circle(p, BALL_RADIUS * lerpf(1.0, 1.2, g), Color(lead, alpha))
+		draw_circle(p, BALL_RADIUS * lerpf(0.45, 0.7, g), Color(1, 1, 1, alpha))
 
 	if music_mode:   # 曲の進み具合（タイマーの下の細い線）
 		var k := clampf(elapsed / mmap.duration, 0.0, 1.0)
