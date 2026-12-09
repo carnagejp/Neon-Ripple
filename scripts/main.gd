@@ -31,6 +31,7 @@ const SPEED_STEP := 25.5          # 1 分ごとに上がる速さ
 const SPEED_MAX := 210.0
 const STREAM_SHIFT_DEG := 14.0    # 連打で 1 発ごとにずらす角度
 const BIG_RIPPLE_CHANCE := 0.1   # 玉を受けた時に、大きく広がる波紋になる確率
+const PATTERN_GAP_BEATS := 2.5   # パターンとパターンの間の休み（拍）。以前は 2.0
 # 受けた時の音（ペンタトニック。パターンの何発目かで音が上がっていく）
 const NOTE_HZ := [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]
 
@@ -506,8 +507,8 @@ func _plan_event() -> void:
 	for i in steps.size():
 		var s: Array = steps[i]
 		var a: float = base + mirror * deg_to_rad(s[0])
-		# パターンの最初は 2 拍休んでから
-		var wait: float = (2.0 if i == 0 else s[1]) * b
+		# パターンの最初は PATTERN_GAP_BEATS 拍休んでから
+		var wait: float = (PATTERN_GAP_BEATS if i == 0 else s[1]) * b
 		var at := _fair_time(a, last_arrive + wait, spd)
 		_add_ball(a, at, spd, col, i)
 		if s[2]:
