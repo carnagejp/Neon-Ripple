@@ -19,7 +19,7 @@ var resolution_index := RESOLUTIONS.find(DEFAULT_SIZE)
 var fullscreen := false
 var vsync := true
 var flash := true            # 画面全体が光る演出（1分ごとの波紋・ゲームオーバーの赤）
-var guide := false           # ガイド: パターンの先頭の玉を明るく目立たせる（既定はオフ）
+var guide := false           # ガイド: 盾に近い玉を明るく目立たせる（既定はオフ）
 var master_volume := 80      # 0〜100
 var bgm_volume := 80
 var se_volume := 80
@@ -31,6 +31,65 @@ var music_mode := false               # true なら選んだ曲に合わせて�
 var music: Dictionary = {}            # 選んでいる曲の解析結果（手直しした BPM なども含む）
 var music_stream: AudioStream = null  # 読み込み済みの曲
 var last_music_path := ""             # 前回選んだ曲（次に開いた時にすぐ使えるように）
+
+# ---- 言語 ----
+# "" = OS の言語に合わせる（日本語なら日本語、それ以外は英語）、"ja" / "en" = OPTION で選んだ言語
+var language := ""
+var reopen_options := false           # 言語を変えた時、画面を作り直してオプションを開き直す
+var test_lang := ""                    # 確認用（--lang=）。保存しない
+
+# 日本語の文 → 英語の文。画面に出す文は Settings.t("日本語の文") で引く（日本語ならそのまま）
+const EN := {
+	"解像度": "Resolution",
+	"フルスクリーン": "Fullscreen",
+	"垂直同期": "VSync",
+	"画面フラッシュ": "Screen flash",
+	"ガイド（近い玉を強調）": "Guide (highlight nearest balls)",
+	"全体音量": "Master volume",
+	"BGM音量": "Music volume",
+	"効果音音量": "Sound effects",
+	"自動（OSに合わせる）": "Auto (match OS)",
+	"曲が選ばれていません": "No song selected",
+	"曲を選ぶ…": "Choose song…",
+	"WAV / MP3 / OGG。ウィンドウに曲をドラッグ＆ドロップしても選べます": "WAV / MP3 / OGG. You can also drag and drop a song onto the window.",
+	"タイミング": "Timing",
+	"小節の頭": "Downbeat",
+	"◀ 1拍": "◀ 1 beat",
+	"1拍 ▶": "1 beat ▶",
+	"試聴するとクリック音が鳴ります。曲の拍とずれていたら上で直してください（大きい音が小節の頭）": "Preview plays a click track. If it doesn't match the song's beat, adjust it above (the louder click marks the start of each bar).",
+	"試聴": "Preview",
+	"停止": "Stop",
+	"自動に戻す": "Reset to auto",
+	"曲を選ぶ": "Choose a song",
+	"音楽ファイル": "Music files",
+	"曲が見つかりません: ": "Song not found: ",
+	"解析できませんでした: ": "Could not analyze: ",
+	"曲を読み込めませんでした": "Could not load the song",
+	"解析中…（BPM・拍・小節の頭・盛り上がりを調べています）": "Analyzing… (finding BPM, beats, downbeats and intensity)",
+	"「曲を選ぶ」から曲を選んでください": "Choose a song with \"Choose song…\"",
+	"自動": "Auto",
+	"%+d 拍": "%+d beat",
+	"長さ %s   推定 BPM %.2f（自動で調べた値。ずれていたら直せます）": "Length %s   Detected BPM %.2f (auto-detected; you can correct it)",
+	"\n※ 拍がはっきりしない曲のようです。試聴して合っているか確かめてください": "\n* The beat of this song seems unclear. Use Preview to check that it lines up.",
+	"読み込めませんでした（WAV / MP3 / OGG のみ）": "Could not read the file (WAV / MP3 / OGG only)",
+	"曲が短すぎます（10 秒以上の曲を選んでください）": "The song is too short (choose one at least 10 seconds long)",
+	"キャンセル": "Cancelled",
+	"音を取り出せませんでした": "Could not decode the audio",
+}
+
+
+func lang() -> String:
+	if test_lang != "":
+		return test_lang
+	if language == "ja" or language == "en":
+		return language
+	return "ja" if OS.get_locale_language() == "ja" else "en"
+
+
+func t(ja: String) -> String:
+	if lang() == "ja":
+		return ja
+	return EN.get(ja, ja)
 
 
 var flow_stage := 0              # 確認用（--flow-test）の進み具合
@@ -46,6 +105,8 @@ func _ready() -> void:
 	else:
 		load_settings()
 	for a in args:
+		if a.begins_with("--lang="):   # 確認用: 保存せずに言語を切り替える（ja / en）
+			test_lang = a.substr(7)
 		if a.begins_with("--test-size="):
 			var p := a.substr(12).split("x")
 			if p.size() == 2:
@@ -134,6 +195,7 @@ func save_settings() -> void:
 	cfg.set_value("audio", "bgm", bgm_volume)
 	cfg.set_value("audio", "se", se_volume)
 	cfg.set_value("music", "last_path", last_music_path)
+	cfg.set_value("display", "language", language)
 	cfg.save(PATH)
 
 
@@ -162,6 +224,8 @@ func load_settings() -> void:
 	se_volume = clampi(_get_int(cfg, "audio", "se", 80), 0, 100)
 	var lp = cfg.get_value("music", "last_path", "") if cfg.has_section_key("music", "last_path") else ""
 	last_music_path = lp if lp is String else ""
+	var lg = cfg.get_value("display", "language", "") if cfg.has_section_key("display", "language") else ""
+	language = lg if lg in ["ja", "en"] else ""
 
 
 func _get_int(cfg: ConfigFile, sec: String, key: String, def: int) -> int:

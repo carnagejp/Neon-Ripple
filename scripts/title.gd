@@ -12,6 +12,7 @@ var best_label: Label
 var hint_label: Label
 var start_button: Button
 var res_option: OptionButton
+var lang_option: OptionButton
 var bgm: AudioStreamPlayer
 var se_player: AudioStreamPlayer
 var time := 0.0
@@ -56,7 +57,11 @@ func _ready() -> void:
 		if files.size() > 0 and files[0].get_extension().to_lower() in ["mp3", "wav", "ogg"]:
 			_show_music()
 			_select_song(files[0]))
-	if Settings.music_mode:   # 曲モードから戻ってきたら曲の画面を開く
+	if Settings.reopen_options:   # 言語を変えた直後はオプションを開き直す
+		Settings.reopen_options = false
+		_show_options()
+		lang_option.grab_focus()
+	elif Settings.music_mode:   # 曲モードから戻ってきたら曲の画面を開く
 		_show_music()
 
 	# 確認用: -- --options でオプション画面を開く / --shot=秒:パス で画面を保存して終了
@@ -94,6 +99,13 @@ func _ready() -> void:
 			get_tree().quit()
 		if a == "--options":
 			_show_options()
+		if a.begins_with("--select-lang=") and Settings.flow_stage == 0:   # 確認用: 言語の切り替えを操作として試す
+			Settings.flow_stage = 9
+			await get_tree().create_timer(0.5).timeout
+			var li := int(a.substr(14))
+			lang_option.select(li)
+			lang_option.item_selected.emit(li)
+			return
 		if a.begins_with("--pick="):   # 確認用: 曲の画面を開いてこの曲を選ぶ
 			_show_music()
 			_select_song(a.substr(7))
@@ -233,6 +245,19 @@ func _build_options() -> void:
 	grid.add_theme_constant_override("v_separation", 12)
 	vb.add_child(grid)
 
+	# 言語（自動 = OS の言語に合わせる）。変えたら画面を作り直す
+	lang_option = OptionButton.new()
+	lang_option.add_item(Settings.t("自動（OSに合わせる）"), 0)
+	lang_option.add_item("日本語", 1)
+	lang_option.add_item("English", 2)
+	lang_option.select(["", "ja", "en"].find(Settings.language))
+	lang_option.item_selected.connect(func(idx):
+		Settings.language = ["", "ja", "en"][idx]
+		_changed(false)
+		Settings.reopen_options = true
+		get_tree().change_scene_to_file.call_deferred("res://title.tscn"))
+	_row(grid, "言語 / Language", lang_option)
+
 	# 解像度（ウィンドウ枠ごとモニターに収まるものだけ）
 	res_option = OptionButton.new()
 	for i in Settings.RESOLUTIONS.size():
@@ -243,34 +268,34 @@ func _build_options() -> void:
 	res_option.item_selected.connect(func(idx):
 		Settings.resolution_index = res_option.get_item_id(idx)
 		_changed(true))
-	_row(grid, "解像度", res_option)
+	_row(grid, Settings.t("解像度"), res_option)
 
 	var fs := _check(Settings.fullscreen, func(on):
 		Settings.fullscreen = on
 		res_option.disabled = on
 		_changed(true))
 	res_option.disabled = Settings.fullscreen
-	_row(grid, "フルスクリーン", fs)
+	_row(grid, Settings.t("フルスクリーン"), fs)
 
-	_row(grid, "垂直同期", _check(Settings.vsync, func(on):
+	_row(grid, Settings.t("垂直同期"), _check(Settings.vsync, func(on):
 		Settings.vsync = on
 		_changed(true)))
 
-	_row(grid, "画面フラッシュ", _check(Settings.flash, func(on):
+	_row(grid, Settings.t("画面フラッシュ"), _check(Settings.flash, func(on):
 		Settings.flash = on
 		_changed(false)))
 
-	_row(grid, "ガイド（近い玉を強調）", _check(Settings.guide, func(on):
+	_row(grid, Settings.t("ガイド（近い玉を強調）"), _check(Settings.guide, func(on):
 		Settings.guide = on
 		_changed(false)))
 
-	_row(grid, "全体音量", _slider(Settings.master_volume, func(v):
+	_row(grid, Settings.t("全体音量"), _slider(Settings.master_volume, func(v):
 		Settings.master_volume = v
 		_changed(false)))
-	_row(grid, "BGM音量", _slider(Settings.bgm_volume, func(v):
+	_row(grid, Settings.t("BGM音量"), _slider(Settings.bgm_volume, func(v):
 		Settings.bgm_volume = v
 		_changed(false)))
-	_row(grid, "効果音音量", _slider(Settings.se_volume, func(v):
+	_row(grid, Settings.t("効果音音量"), _slider(Settings.se_volume, func(v):
 		Settings.se_volume = v
 		_changed(false)))
 
@@ -403,16 +428,16 @@ func _build_music() -> void:
 	var song_row := HBoxContainer.new()
 	song_row.add_theme_constant_override("separation", 16)
 	vb.add_child(song_row)
-	song_label = _label("曲が選ばれていません", 22, Color.WHITE)
+	song_label = _label(Settings.t("曲が選ばれていません"), 22, Color.WHITE)
 	song_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	song_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	song_label.clip_text = true
 	song_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	song_row.add_child(song_label)
-	choose_button = _small_button("曲を選ぶ…", _open_file_dialog, 200)
+	choose_button = _small_button(Settings.t("曲を選ぶ…"), _open_file_dialog, 200)
 	song_row.add_child(choose_button)
 
-	var hint := _label("WAV / MP3 / OGG。ウィンドウに曲をドラッグ＆ドロップしても選べます", 15, Color(1, 1, 1, 0.45))
+	var hint := _label(Settings.t("WAV / MP3 / OGG。ウィンドウに曲をドラッグ＆ドロップしても選べます"), 15, Color(1, 1, 1, 0.45))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	vb.add_child(hint)
 
@@ -445,21 +470,21 @@ func _build_music() -> void:
 		["×2", func(): _set_bpm(Settings.music.bpm * 2.0)],
 	])
 	offset_label = _value_label()
-	_adjust_row("タイミング", offset_label, [
+	_adjust_row(Settings.t("タイミング"), offset_label, [
 		["-50", func(): _shift_offset(-0.05)],
 		["-10", func(): _shift_offset(-0.01)],
 		["+10", func(): _shift_offset(0.01)],
 		["+50", func(): _shift_offset(0.05)],
 	])
 	bar_label = _value_label()
-	_adjust_row("小節の頭", bar_label, [
-		["◀ 1拍", func(): _shift_bar(-1)],
-		["1拍 ▶", func(): _shift_bar(1)],
+	_adjust_row(Settings.t("小節の頭"), bar_label, [
+		[Settings.t("◀ 1拍"), func(): _shift_bar(-1)],
+		[Settings.t("1拍 ▶"), func(): _shift_bar(1)],
 	])
 
 	beat_dots = _label("○  ○  ○  ○", 30, CYAN)
 	vb.add_child(beat_dots)
-	var help := _label("試聴するとクリック音が鳴ります。曲の拍とずれていたら上で直してください（大きい音が小節の頭）",
+	var help := _label(Settings.t("試聴するとクリック音が鳴ります。曲の拍とずれていたら上で直してください（大きい音が小節の頭）"),
 		15, Color(1, 1, 1, 0.45))
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(770, 0)
@@ -475,17 +500,17 @@ func _build_music() -> void:
 	play_button = _small_button("PLAY", _on_play_music, 160)
 	play_button.add_theme_font_size_override("font_size", 28)
 	buttons.add_child(play_button)
-	preview_button = _small_button("試聴", _toggle_preview, 140)
+	preview_button = _small_button(Settings.t("試聴"), _toggle_preview, 140)
 	buttons.add_child(preview_button)
-	buttons.add_child(_small_button("自動に戻す", _reset_adjust, 160))
+	buttons.add_child(_small_button(Settings.t("自動に戻す"), _reset_adjust, 160))
 	buttons.add_child(_small_button("BACK", _show_menu, 140))
 
 	file_dialog = FileDialog.new()
 	file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	file_dialog.use_native_dialog = true
-	file_dialog.title = "曲を選ぶ"
-	file_dialog.filters = PackedStringArray(["*.mp3, *.wav, *.ogg ; 音楽ファイル"])
+	file_dialog.title = Settings.t("曲を選ぶ")
+	file_dialog.filters = PackedStringArray(["*.mp3, *.wav, *.ogg ; " + Settings.t("音楽ファイル")])
 	file_dialog.file_selected.connect(_select_song)
 	add_child(file_dialog)
 
@@ -574,7 +599,7 @@ func _select_song(path: String) -> void:
 		return
 	_stop_preview()
 	if not FileAccess.file_exists(path):
-		status_label.text = "曲が見つかりません: " + path
+		status_label.text = Settings.t("曲が見つかりません: ") + path
 		return
 	var d := Settings.load_music_cache(path)
 	if not d.is_empty():   # 前に解析した曲はすぐ使える
@@ -608,14 +633,14 @@ func _poll_analysis() -> void:
 		Settings.save_music_cache(r)
 		_on_analyzed(r)
 	else:
-		status_label.text = "解析できませんでした: " + str(r.get("error", "?"))
+		status_label.text = Settings.t("解析できませんでした: ") + Settings.t(str(r.get("error", "?")))
 		_update_music_ui()
 
 
 func _on_analyzed(d: Dictionary) -> void:
 	var stream := MusicAnalyzer.load_stream(d.path)
 	if stream == null:
-		status_label.text = "曲を読み込めませんでした"
+		status_label.text = Settings.t("曲を読み込めませんでした")
 		return
 	Settings.music = d
 	Settings.music_stream = stream
@@ -637,15 +662,15 @@ func _update_music_ui() -> void:
 				c.disabled = not has or busy
 	progress_bar.visible = busy
 	if busy:
-		status_label.text = "解析中…（BPM・拍・小節の頭・盛り上がりを調べています）"
+		status_label.text = Settings.t("解析中…（BPM・拍・小節の頭・盛り上がりを調べています）")
 		return
 	if not has:
 		bpm_label.text = "---"
 		offset_label.text = "---"
 		bar_label.text = "---"
 		music_best_label.text = ""
-		if status_label.text == "" or status_label.text.begins_with("解析中"):
-			status_label.text = "「曲を選ぶ」から曲を選んでください"
+		if status_label.text == "" or status_label.text == Settings.t("解析中…（BPM・拍・小節の頭・盛り上がりを調べています）"):
+			status_label.text = Settings.t("「曲を選ぶ」から曲を選んでください")
 		return
 	var m := Settings.music
 	song_label.text = m.path.get_file()
@@ -654,12 +679,11 @@ func _update_music_ui() -> void:
 	var diff: float = fposmod(m.offset - m.auto_offset + bl * 0.5, bl) - bl * 0.5
 	offset_label.text = "%+d ms" % int(round(diff * 1000.0))
 	var shift := posmod(m.bar_phase - m.auto_bar_phase, 4)
-	bar_label.text = "自動" if shift == 0 else "%+d 拍" % (shift if shift <= 2 else shift - 4)
-	status_label.text = "長さ %s   推定 BPM %.2f（自動で調べた値。ずれていたら直せます）" % [
+	bar_label.text = Settings.t("自動") if shift == 0 else Settings.t("%+d 拍") % (shift if shift <= 2 else shift - 4)
+	status_label.text = Settings.t("長さ %s   推定 BPM %.2f（自動で調べた値。ずれていたら直せます）") % [
 		_fmt(m.duration), m.auto_bpm]
 	if float(m.get("confidence", 1.0)) < 0.2:
-		status_label.text += "
-※ 拍がはっきりしない曲のようです。試聴して合っているか確かめてください"
+		status_label.text += Settings.t("\n※ 拍がはっきりしない曲のようです。試聴して合っているか確かめてください")
 	var b := Settings.music_best(m.path)
 	music_best_label.text = ("BEST  %s%s" % [_fmt(b.time), "   CLEAR!" if b.clear else ""]) if b.time > 0.0 else ""
 
@@ -726,7 +750,7 @@ func _toggle_preview() -> void:
 			from = maxf(mm.bar_start(b) - 1.0, 0.0)
 			break
 	preview_player.play(from)
-	preview_button.text = "停止"
+	preview_button.text = Settings.t("停止")
 	last_beat = -999999
 
 
@@ -734,7 +758,7 @@ func _stop_preview() -> void:
 	if preview_player != null and preview_player.playing:
 		preview_player.stop()
 	if preview_button != null:
-		preview_button.text = "試聴"
+		preview_button.text = Settings.t("試聴")
 	if beat_dots != null:
 		beat_dots.text = "○  ○  ○  ○"
 	if bgm != null:
@@ -744,7 +768,7 @@ func _stop_preview() -> void:
 # 試聴中: 聞こえている位置の拍でクリックを鳴らし、何拍目かを表示
 func _preview_tick() -> void:
 	if not preview_player.playing:
-		if preview_button.text != "試聴":
+		if preview_button.text != Settings.t("試聴"):
 			_stop_preview()
 		return
 	var m := Settings.music
