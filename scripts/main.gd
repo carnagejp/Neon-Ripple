@@ -753,6 +753,8 @@ func _spawn_pending() -> void:
 				"step": p.step,
 				"passed": false,
 				"glow": 0.0,
+				# ちらつき用: 玉ごとにばらばらな速さと位相（2 つの波を混ぜて不規則にする）
+				"tw": Vector4(randf_range(5.0, 11.0), randf_range(13.0, 23.0), randf() * TAU, randf() * TAU),
 			})
 		else:
 			keep.append(p)
@@ -760,6 +762,7 @@ func _spawn_pending() -> void:
 
 
 const GUIDE_FADE := 0.15        # ガイドの強調が切り替わる時のフェード秒数
+const FLICKER := 0.18           # 玉の周りの光の明滅の強さ（0 で明滅なし）
 
 # ガイド: 盾に一番早く届く玉を強く、二番目をその半分くらい強調する（左右同時の玉は同じ順位）。
 # 順位が変わった時はパッと変えず、少しずつ明るさを移す。
@@ -935,9 +938,12 @@ func _draw() -> void:
 		var p: Vector2 = c + dir * b.r
 		# ガイド: 強調の度合い g（一番近い玉 1、二番目 0.5、ほかは 0。順位が変わるとフェード）
 		var g: float = b.get("glow", 0.0) if Settings.guide else 0.0
+		# ごくわずかな不揃いの明滅（周りの光だけ。芯は変えないのでガイドの強調と混ざらない）
+		var tw: Vector4 = b.get("tw", Vector4(7, 17, 0, 0))
+		var flick := 1.0 + FLICKER * (0.6 * sin(elapsed * tw.x + tw.z) + 0.4 * sin(elapsed * tw.y + tw.w))
 		var lead := col.lightened(0.35 * g)
-		draw_circle(p, BALL_RADIUS * lerpf(2.8, 3.6, g), Color(lead, lerpf(0.10, 0.14, g) * alpha))
-		draw_circle(p, BALL_RADIUS * lerpf(1.8, 2.2, g), Color(lead, lerpf(0.25, 0.32, g) * alpha))
+		draw_circle(p, BALL_RADIUS * lerpf(2.8, 3.6, g) * (0.97 + 0.03 * flick), Color(lead, lerpf(0.10, 0.14, g) * alpha * flick))
+		draw_circle(p, BALL_RADIUS * lerpf(1.8, 2.2, g), Color(lead, lerpf(0.25, 0.32, g) * alpha * flick))
 		if g > 0.01:
 			draw_arc(p, BALL_RADIUS * 1.9, 0.0, TAU, 32, Color(1, 1, 1, 0.75 * g * alpha), 1.5, true)
 		draw_circle(p, BALL_RADIUS * lerpf(1.0, 1.2, g), Color(lead, alpha))
