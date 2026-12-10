@@ -32,18 +32,28 @@ const SPEED_MAX := 210.0
 const STREAM_SHIFT_DEG := 14.0    # 連打で 1 発ごとにずらす角度
 const BIG_RIPPLE_CHANCE := 0.1   # 玉を受けた時に、大きく広がる波紋になる確率
 const PATTERN_GAP_BEATS := 2.5   # パターンとパターンの間の休み（拍）。以前は 2.0
+const PHASE2_AT := 360.0         # この時刻（秒）で第2モードへ（通常モードのみ）
+const PHASE2_DIFF_START := 120.0  # 第2モードの開始時の難しさ（何秒目相当か）
 # 受けた時の音（ペンタトニック。パターンの何発目かで音が上がっていく）
 const NOTE_HZ := [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]
 
 
 # ---------------- 難易度カーブ（t = 経過秒） ----------------
+# 第2モード（6分〜）では、第2モードを始めた時を「2分」として難しさを数え直す
+func _diff_time(t: float) -> float:
+	if phase == 4 and t >= p2_start:
+		return PHASE2_DIFF_START + (t - p2_start)
+	return t
+
 func base_speed(t: float) -> float:
+	t = _diff_time(t)
 	# 玉の速さは 1 分ごとに段階的に上がる（px/秒）。
 	# 0分: 57 / 1分: 78 / 2分: 98 / 3分: 119 / 4分: 139 / 5分: 159 / 6分: 180 / 7分: 200 / 8分以降: 210
 	var level := floorf(t / 60.0)
 	return minf(SPEED_START + SPEED_STEP * level, SPEED_MAX)
 
 func beat(t: float) -> float:
+	t = _diff_time(t)
 	# パターン内の玉と玉の間隔（拍）。量を倍にするため以前の半分。
 	# 0秒: 0.39s / 60秒: 0.29s / 120秒: 0.22s / 180秒: 0.19s / 300秒: 0.16s
 	# （大きく回る必要がある所は、公平さチェックで自動的に間隔が少し延びる）
@@ -57,6 +67,7 @@ func pattern_extra(t: float) -> int:      # 時間とともにパターンが長
 # 各ステップ: [角度(度), 前の玉からの拍数, 左右同時か]
 # 基準角度はランダム、左右反転もランダム。中身の並びは毎回同じ規則。
 func _make_pattern(t: float) -> Array:
+	t = _diff_time(t)
 	var pool := ["spiral", "zigzag", "stream"]
 	if t >= 30.0:
 		pool += ["wave"]
@@ -120,6 +131,13 @@ var playing := false
 var elapsed := 0.0
 var over_time := 0.0
 var char_rot := 0.0
+var field_rot := 0.0           # 第2モード: フィールドと玉の回転
+var phase := 1                 # 1 = 通常 / 2 = 第2モードへの切り替え中 / 3 = Ready? 待ち / 4 = 第2モード
+var p2_start := 0.0            # 第2モードを始めた時刻
+var intro_time := 0.0
+var debug_start := 0.0         # 確認用: --start-at=秒 でその時刻から始める
+var ready_label: Label
+var ready_sub: Label
 var balls: Array = []
 var pending: Array = []
 var last_arrive := 0.0
@@ -186,6 +204,8 @@ func _ready() -> void:
 			Settings.guide = true
 		if a == "--dump-plan":
 			dump_plan = true
+		if a.begins_with("--start-at="):
+			debug_start = float(a.substr(11))
 		if a == "--free-clock":
 			free_clock = true
 	wall_r = WALL_RADIUS
@@ -271,11 +291,37 @@ func _build_ui() -> void:
 	pause_label.visible = false
 	layer.add_child(pause_label)
 
+	# 第2モードの前の「Ready?」
+	ready_label = Label.new()
+	ready_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ready_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ready_label.position = Vector2(0, vp.y * 0.5 - 60)
+	ready_label.size = Vector2(vp.x, 120)
+	ready_label.add_theme_font_size_override("font_size", 84)
+	ready_label.add_theme_color_override("font_color", Color("00f0ff"))
+	ready_label.add_theme_color_override("font_shadow_color", Color(0, 0.94, 1, 0.5))
+	ready_label.add_theme_constant_override("shadow_outline_size", 10)
+	ready_label.text = "Ready?"
+	ready_label.visible = false
+	layer.add_child(ready_label)
+	ready_sub = Label.new()
+	ready_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ready_sub.position = Vector2(0, vp.y * 0.5 + 150)
+	ready_sub.size = Vector2(vp.x, 100)
+	ready_sub.add_theme_font_size_override("font_size", 28)
+	ready_sub.text = "A / D : ROTATE THE FIELD\nSPACE : START"
+	ready_sub.visible = false
+	layer.add_child(ready_sub)
+
 
 func _start() -> void:
 	playing = true
 	elapsed = 0.0
 	char_rot = 0.0
+	field_rot = 0.0
+	phase = 1
+	ready_label.visible = false
+	ready_sub.visible = false
 	balls.clear()
 	pending.clear()
 	sparks.clear()
@@ -291,6 +337,12 @@ func _start() -> void:
 	cleared = false
 	last_arrive = FIRST_ARRIVAL - 2.0 * beat(0.0)
 	last_angle = randf() * TAU
+	if debug_start > 0.0 and not music_mode:
+		elapsed = debug_start
+		last_arrive = debug_start + FIRST_ARRIVAL - 2.0 * beat(debug_start)
+		minute_count = int(debug_start / 60.0)
+		next_report = ceilf(debug_start / 30.0) * 30.0
+		next_minute = 60.0 * (minute_count + 1)
 	over_label.visible = false
 	sub_label.visible = false
 	if music_mode:
@@ -351,6 +403,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_SPACE and paused:
 			_set_paused(false)
+		elif event.physical_keycode == KEY_SPACE and playing and phase == 3:
+			_begin_phase2()
 		elif event.physical_keycode == KEY_SPACE and not playing and over_time > 0.4:
 			_start()
 		elif event.physical_keycode == KEY_ESCAPE:
@@ -405,7 +459,9 @@ func _set_paused(p: bool) -> void:
 func _process(delta: float) -> void:
 	if paused:
 		return
-	if playing:
+	if playing and (phase == 2 or phase == 3):
+		_phase2_intro(delta)
+	elif playing:
 		elapsed += delta
 		if music_mode:
 			_sync_music_clock(delta)
@@ -417,7 +473,10 @@ func _process(delta: float) -> void:
 				dir -= 1.0   # 左回転（反時計回り）
 			if Input.is_physical_key_pressed(KEY_D):
 				dir += 1.0   # 右回転（時計回り）
-		char_rot = wrapf(char_rot + deg_to_rad(ROT_SPEED_DEG) * dir * delta, -PI, PI)
+		if phase == 4:   # 第2モード: キャラは動かず、フィールドと玉が回る
+			field_rot = wrapf(field_rot + deg_to_rad(ROT_SPEED_DEG) * dir * delta, -PI, PI)
+		else:
+			char_rot = wrapf(char_rot + deg_to_rad(ROT_SPEED_DEG) * dir * delta, -PI, PI)
 		wall_half = move_toward(wall_half, wall_half_at(elapsed), 12.0 * delta)
 		if not music_mode:
 			_bgm_update(delta)
@@ -429,6 +488,9 @@ func _process(delta: float) -> void:
 			minute_count += 1
 			next_minute = _music_minute(60.0 * (minute_count + 1)) if music_mode else next_minute + 60.0
 			_minute_ripple()
+		if playing and phase == 1 and not music_mode and elapsed >= PHASE2_AT \
+				and balls.is_empty() and pending.is_empty():
+			_enter_phase2()
 		if playing and music_mode and plan_done and balls.is_empty() and pending.is_empty() \
 				and elapsed >= mmap.duration - 0.05:
 			_clear()
@@ -464,6 +526,44 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+# ---------------- 第2モード ----------------
+# 6分で玉を止め、キャラを開始の向きに戻して「Ready?」。SPACE で、キャラは動かずフィールドと玉が回るモードを始める。
+func _enter_phase2() -> void:
+	phase = 2
+	intro_time = 0.0
+	_minute_ripple()
+	if autoplay:
+		print("AUTOPLAY PHASE2 intro at %.2f s" % elapsed)
+
+
+func _phase2_intro(delta: float) -> void:
+	intro_time += delta
+	# 操作は受け付けず、キャラを開始の向き（0度）へゆっくり戻す
+	char_rot = rotate_toward(char_rot, 0.0, deg_to_rad(200.0) * delta)
+	if phase == 2 and intro_time >= 1.2 and is_zero_approx(char_rot):
+		phase = 3
+		ready_label.visible = true
+		ready_sub.visible = true
+	if phase == 3 and autoplay and shot_at > 99000.0 and intro_time >= 2.0:   # 確認用（--shot=99999:… で Ready? を撮る）
+		shot_at = -1.0
+		get_viewport().get_texture().get_image().save_png(shot_path)
+		print("SHOT saved: ", shot_path)
+	if phase == 3 and autoplay and intro_time >= 3.0:
+		_begin_phase2()
+
+
+func _begin_phase2() -> void:
+	phase = 4
+	ready_label.visible = false
+	ready_sub.visible = false
+	p2_start = elapsed
+	field_rot = 0.0
+	last_arrive = elapsed + FIRST_ARRIVAL - PATTERN_GAP_BEATS * beat(elapsed)
+	next_minute = elapsed + 60.0
+	if autoplay:
+		print("AUTOPLAY PHASE2 start at %.2f s (speed %.0f)" % [elapsed, base_speed(elapsed)])
+
+
 # ---------------- 出題 ----------------
 func _travel() -> float:
 	return SPAWN_RADIUS - wall_r
@@ -472,6 +572,8 @@ func _travel() -> float:
 func _plan() -> void:
 	var horizon := elapsed + _travel() / base_speed(elapsed) + 0.3
 	while last_arrive < horizon and not plan_done:
+		if phase == 1 and not music_mode and last_arrive >= PHASE2_AT - 2.0:
+			break   # 6分が近づいたら新しいパターンは出さない（第2モードへ）
 		if music_mode:
 			_plan_event_music()
 		else:
@@ -794,7 +896,7 @@ func _move_balls(delta: float) -> void:
 	for b in balls:
 		b.r -= b.speed * delta
 		if not b.passed and b.r <= wall_r + BALL_RADIUS * 0.5:
-			if _d180(b.angle, char_rot) <= deg_to_rad(wall_half):
+			if _d180(b.angle + field_rot, char_rot) <= deg_to_rad(wall_half):
 				_burst(b)
 				remove.append(b)
 				continue
@@ -809,7 +911,7 @@ func _move_balls(delta: float) -> void:
 
 func _burst(b) -> void:
 	var c := _center()
-	var p: Vector2 = c + Vector2.from_angle(b.angle) * wall_r
+	var p: Vector2 = c + Vector2.from_angle(b.angle + field_rot) * wall_r
 	for i in 12:
 		var dir := Vector2.from_angle(b.angle + randf_range(-1.3, 1.3))
 		sparks.append({"pos": p, "vel": dir * randf_range(80.0, 260.0),
@@ -911,11 +1013,13 @@ func _autoplay_dir(_delta: float) -> float:
 			target = b
 	if target == null:
 		return 0.0
-	var d := _d180(target.angle, char_rot)
+	var rel: float = target.angle + field_rot
+	var d := _d180(rel, char_rot)
 	if d < deg_to_rad(wall_half * 0.75):
 		return 0.0
-	var diff := fposmod(target.angle - char_rot, PI)   # 0..PI
-	return 1.0 if diff < PI * 0.5 else -1.0
+	var diff := fposmod(rel - char_rot, PI)   # 0..PI
+	var want := 1.0 if diff < PI * 0.5 else -1.0
+	return -want if phase == 4 else want   # 第2モードはフィールドを回すので向きが逆
 
 
 # ---------------- 描画 ----------------
@@ -926,11 +1030,20 @@ func _center() -> Vector2:
 func _draw() -> void:
 	var c := _center()
 	draw_arc(c, SPAWN_RADIUS + 8.0, 0.0, TAU, 160, Color(1, 1, 1, 0.07 + 0.9 * ring_flash), 2.0 + 3.0 * ring_flash, true)
+	if phase >= 2:   # 第2モード: フィールドが回っているのが分かるよう、外周に目盛りと薄い放射線
+		for k in 24:
+			var d := Vector2.from_angle(field_rot + k * TAU / 24.0)
+			var l := 12.0 if k % 2 == 0 else 6.0
+			draw_line(c + d * (SPAWN_RADIUS + 8.0 - l), c + d * (SPAWN_RADIUS + 8.0 + l),
+				Color(1, 1, 1, 0.45 if k % 2 == 0 else 0.25), 2.0, true)
+		for k in 6:
+			var d := Vector2.from_angle(field_rot + k * TAU / 6.0)
+			draw_line(c + d * (wall_r + 40.0), c + d * SPAWN_RADIUS, Color(1, 1, 1, 0.05), 2.0, true)
 	if ring_flash > 0.0:
 		draw_arc(c, SPAWN_RADIUS + 8.0, 0.0, TAU, 160, Color(1, 1, 1, 0.25 * ring_flash), 14.0 * ring_flash, true)
 
 	for b in balls:
-		var dir := Vector2.from_angle(b.angle)
+		var dir := Vector2.from_angle(b.angle + field_rot)
 		var alpha := clampf((elapsed - b.born) / 0.2, 0.0, 1.0)
 		var col: Color = b.color
 		for k in range(5, 0, -1):
@@ -979,9 +1092,11 @@ func _draw() -> void:
 	if not playing:
 		draw_rect(Rect2(Vector2.ZERO, Vector2(1280, 720)), Color(0, 0, 0, 0.45))
 		if killer != null:
-			var kp: Vector2 = c + Vector2.from_angle(killer.angle) * killer.r
+			var kp: Vector2 = c + Vector2.from_angle(killer.angle + field_rot) * killer.r
 			draw_circle(kp, BALL_RADIUS * 2.5, Color(1, 0.2, 0.3, 0.5))
 			draw_circle(kp, BALL_RADIUS, Color(1, 1, 1))
+	if phase == 3:   # Ready? の間は少し暗く
+		draw_rect(Rect2(Vector2.ZERO, Vector2(1280, 720)), Color(0, 0, 0, 0.35))
 	if flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, Vector2(1280, 720)), Color(1, 0.1, 0.2, flash * 0.35))
 
