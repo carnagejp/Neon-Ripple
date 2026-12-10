@@ -14,6 +14,12 @@ const FIRST_ARRIVAL := 4.0       # 最初の玉が壁に届く時刻（秒）
 const WALL_RADIUS := 95.0         # 中心から壁までの距離（px）
 const FACE_RADIUS := 56.0         # 顔の半径（px）
 const LINE_W := 3.5               # キャラクターの線の太さ
+# キャラのやわらかさ（スライムのような弾み）
+const EYE_SAG := 0.07           # 傾けた時に、目が下（画面の下）へ寄る量（顔の半径に対する割合）
+const EYE_LAG := 0.16           # 回している間、目が回転と逆へ遅れる量（同上）
+const JELLY_K := 170.0          # ばねの強さ（大きいほど速く戻る）
+const JELLY_DAMP := 8.0         # 揺れの収まりやすさ（小さいほどよく弾む）
+const SQUASH := 0.07            # 回し始め・止めた時に顔がつぶれる量
 const SPAWN_RADIUS := 345.0       # 玉が現れる距離（画面上 px）
 const BALL_RADIUS := 7.0
 
@@ -130,6 +136,12 @@ func wall_half_at(_t: float) -> float:
 # ---------------- 状態 ----------------
 var wall_r: float
 var face_r: float
+var eye_off := Vector2.ZERO     # 目のずれ（キャラの向きでの座標）
+var eye_vel := Vector2.ZERO
+var squash := 0.0               # 顔のつぶれ（+ で横長）
+var squash_vel := 0.0
+var spin := 0.0                 # なめらかにした回転の速さ（-1..1）
+var prev_rot := 0.0
 var playing := false
 var elapsed := 0.0
 var over_time := 0.0
@@ -207,6 +219,9 @@ func _ready() -> void:
 			Settings.guide = true
 		if a == "--dump-plan":
 			dump_plan = true
+		if a.begins_with("--strip="):   # 確認用: その時刻から、キャラの周りを 4 フレームごとに 10 枚並べた画像を保存
+			var sp := a.substr(8).split(":", true, 1)
+			_strip(float(sp[0]), sp[1])
 		if a.begins_with("--start-at="):
 			debug_start = float(a.substr(11))
 		if a == "--free-clock":
@@ -229,18 +244,22 @@ func _ready() -> void:
 # キャラクター（手描き案 assets/character_src.png を清書したもの）をコードで描く。
 # 丸い顔・縦線の目・左右の弧の壁。壁の弧の角度は当たり判定（wall_half）と同じ。
 func _draw_character(c: Vector2, rot: float, tint: Color) -> void:
-	draw_set_transform(c, rot, Vector2.ONE)
 	var half := deg_to_rad(wall_half)
 	# 外側のぼんやりした光 → 本体の線、の順に重ねる
 	for pass_i in 3:
 		var w: float = [12.0, 7.0, LINE_W][pass_i]
 		var col := Color(tint, [0.06, 0.12, 1.0][pass_i])
-		# 顔
-		draw_arc(Vector2.ZERO, face_r, 0.0, TAU, 96, col, w, true)
-		# 目（縦線）
+		# 顔（やわらかくつぶれる。線の太さは変えない）
+		draw_set_transform(c, rot, Vector2.ONE)
+		var face := PackedVector2Array()
+		for i in 97:
+			var a := TAU * i / 96.0
+			face.append(Vector2(cos(a) * face_r * (1.0 + squash), sin(a) * face_r * (1.0 - squash)))
+		draw_polyline(face, col, w, true)
+		# 目（縦線）。傾きと回転の勢いで、ばねのように少しずれる
 		for ex in [-0.30, 0.30]:
-			var top := Vector2(ex * face_r, -0.48 * face_r)
-			var bottom := Vector2(ex * face_r, 0.06 * face_r)
+			var top := Vector2(ex * face_r * (1.0 + squash), -0.48 * face_r * (1.0 - squash)) + eye_off
+			var bottom := Vector2(ex * face_r * (1.0 + squash), 0.06 * face_r * (1.0 - squash)) + eye_off
 			draw_line(top, bottom, col, w, true)
 			_cap(top, w, col)
 			_cap(bottom, w, col)
@@ -528,6 +547,7 @@ func _process(delta: float) -> void:
 	flash = maxf(flash - delta * 2.0, 0.0)
 	ring_flash = maxf(ring_flash - delta * 0.8, 0.0)
 
+	_update_jelly(delta)
 	timer_label.text = _fmt(maxf(elapsed, 0.0))
 	queue_redraw()
 
@@ -1161,3 +1181,47 @@ func _draw_ripple_outside(pos: Vector2, r: float, col: Color, w: float) -> void:
 		for f in fade:
 			cols.append(Color(col, col.a * layer[1] * f))
 		draw_polyline_colors(pts, cols, w * layer[0], true)
+
+
+# ---------------- キャラのやわらかさ ----------------
+# 目と顔の形を、ばね（行き過ぎてから戻る）で動かして、スライムのような弾みを出す。
+#  - 傾けると、目が画面の下の方へ少し寄る
+#  - 回している間は目が回転と逆へ遅れ、回し始めと止めた時にぷるんと揺れる（慣性）
+func _update_jelly(delta: float) -> void:
+	if paused or delta <= 0.0:
+		return
+	var max_w := deg_to_rad(ROT_SPEED_DEG)
+	var w := clampf(wrapf(char_rot - prev_rot, -PI, PI) / delta / max_w, -1.0, 1.0)
+	prev_rot = char_rot
+	spin = lerpf(spin, w, 1.0 - exp(-delta * 25.0))
+	# 目の行き先: 画面の下（キャラの向きから見た向き）へ寄る ＋ 回転と逆へ遅れる
+	var down := Vector2.DOWN.rotated(-char_rot)
+	var target := (down - Vector2.DOWN) * EYE_SAG * face_r + Vector2(-spin * EYE_LAG * face_r, 0.0)
+	# ばね（行き過ぎて戻る）。1 フレームを細かく分けて、フレームレートが違っても同じ動きにする
+	var steps := maxi(1, ceili(delta / (1.0 / 240.0)))
+	var h := delta / steps
+	for i in steps:
+		eye_vel += ((target - eye_off) * JELLY_K - eye_vel * JELLY_DAMP) * h
+		eye_off += eye_vel * h
+		squash_vel += ((absf(spin) * SQUASH - squash) * JELLY_K - squash_vel * JELLY_DAMP) * h
+		squash += squash_vel * h
+	squash = clampf(squash, -0.12, 0.12)
+
+
+func _strip(at: float, path: String) -> void:
+	while elapsed < at:
+		await get_tree().process_frame
+	var vp := get_viewport()
+	var out: Image = null
+	for i in 10:
+		for f in 4:
+			await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		var s := img.get_width() / 1280.0
+		var r := Rect2i(int((640 - 110) * s), int((360 - 110) * s), int(220 * s), int(220 * s))
+		var part := img.get_region(r)
+		if out == null:
+			out = Image.create(r.size.x * 10, r.size.y, false, part.get_format())
+		out.blit_rect(part, Rect2i(Vector2i.ZERO, r.size), Vector2i(r.size.x * i, 0))
+	out.save_png(path)
+	print("STRIP saved: ", path)
