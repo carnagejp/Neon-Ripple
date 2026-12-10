@@ -36,6 +36,7 @@ const PHASE2_AT := 360.0         # この時刻（秒）で第2モードへ（�
 const PHASE2_DIFF_START := 120.0  # 第2モードの開始時の難しさ（何秒目相当か）
 const TRAIL_POINTS := 12          # 第2モードの玉の軌跡の長さ（1/60秒ごとの点の数）
 const TRAIL_ALPHA := 0.18         # 軌跡の濃さ
+const TRAIL_WIDTH := 7.4          # 軌跡の芯の太さ（px）。以前は 4.9
 # 受けた時の音（ペンタトニック。パターンの何発目かで音が上がっていく）
 const NOTE_HZ := [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]
 
@@ -1051,10 +1052,12 @@ func _draw() -> void:
 		if tr.size() >= 2:
 			var pts := PackedVector2Array(tr)
 			pts.append(c + dir * b.r)
-			var cols := PackedColorArray()
-			for i in pts.size():
-				cols.append(Color(col, TRAIL_ALPHA * float(i) / (pts.size() - 1) * alpha))
-			draw_polyline_colors(pts, cols, BALL_RADIUS * 0.7, true)
+			# 幅を変えた薄い線を重ねて、ふちをぼかす（[幅の倍率, 濃さの倍率]）
+			for layer in [[2.6, 0.22], [1.8, 0.38], [1.0, 0.6]]:
+				var cols := PackedColorArray()
+				for i in pts.size():
+					cols.append(Color(col, TRAIL_ALPHA * layer[1] * float(i) / (pts.size() - 1) * alpha))
+				draw_polyline_colors(pts, cols, TRAIL_WIDTH * layer[0], true)
 		for k in range(5, 0, -1):
 			var tp: Vector2 = c + dir * (b.r + k * b.speed * 0.014)
 			draw_circle(tp, BALL_RADIUS * (1.0 - k * 0.13), Color(col, 0.16 * (1.0 - k / 6.0) * alpha))
