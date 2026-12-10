@@ -266,6 +266,7 @@ func _build_ui() -> void:
 	timer_label.position = Vector2(0, 12)
 	timer_label.size = Vector2(vp.x, 60)
 	timer_label.add_theme_font_size_override("font_size", 44)
+	timer_label.add_theme_font_override("font", Settings.big_font)
 	layer.add_child(timer_label)
 
 	over_label = Label.new()
@@ -273,6 +274,7 @@ func _build_ui() -> void:
 	over_label.position = Vector2(0, vp.y * 0.5 - 150)
 	over_label.size = Vector2(vp.x, 80)
 	over_label.add_theme_font_size_override("font_size", 64)
+	over_label.add_theme_font_override("font", Settings.big_font)
 	over_label.add_theme_color_override("font_color", Color("ff2b4a"))
 	over_label.text = "GAME OVER"
 	layer.add_child(over_label)
@@ -301,6 +303,7 @@ func _build_ui() -> void:
 	ready_label.position = Vector2(0, vp.y * 0.5 - 60)
 	ready_label.size = Vector2(vp.x, 120)
 	ready_label.add_theme_font_size_override("font_size", 84)
+	ready_label.add_theme_font_override("font", Settings.big_font)
 	ready_label.add_theme_color_override("font_color", Color("00f0ff"))
 	ready_label.add_theme_color_override("font_shadow_color", Color(0, 0.94, 1, 0.5))
 	ready_label.add_theme_constant_override("shadow_outline_size", 10)

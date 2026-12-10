@@ -42,3 +42,8 @@
 - `tools/make_test_song.gd`・`tools/analyze_cli.gd`・`tools/onsets_cli.gd`：曲モード確認用（BPMの分かっているテスト曲を作る・解析結果や拾った打音を表示）
 - `tools/make_bgm.gd`：BGMの5レイヤーを合成して `assets/bgm/` に書き出す
 - `tools/make_icon.gd`：アイコンを作る
+
+## フォント / Fonts
+
+- [Dela Gothic One](https://fonts.google.com/specimen/Dela+Gothic+One)（大きな文字）— SIL Open Font License 1.1（`assets/fonts/OFL_DelaGothicOne.txt`）
+- [M PLUS Rounded 1c](https://fonts.google.com/specimen/M+PLUS+Rounded+1c)（小さな文字）— SIL Open Font License 1.1（`assets/fonts/OFL_MPLUSRounded1c.txt`）

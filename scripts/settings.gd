@@ -36,6 +36,15 @@ var last_music_path := ""             # 前回選んだ曲（次に開いた時�
 # "" = OS の言語に合わせる（日本語なら日本語、それ以外は英語）、"ja" / "en" = OPTION で選んだ言語
 var language := ""
 var reopen_options := false           # 言語を変えた時、画面を作り直してオプションを開き直す
+# 大きな文字（タイトルのメニュー、見出し、タイマーなど）用のフォント。小さな文字は project.godot の既定フォント（M PLUS Rounded 1c）
+var big_font := _make_big_font()
+
+func _make_big_font() -> Font:
+	# 数字の幅をそろえる（tnum）。タイマーの数字が変わっても文字が左右に揺れないように
+	var fv := FontVariation.new()
+	fv.base_font = preload("res://assets/fonts/DelaGothicOne-Regular.ttf")
+	fv.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
+	return fv
 var test_lang := ""                    # 確認用（--lang=）。保存しない
 
 # 日本語の文 → 英語の文。画面に出す文は Settings.t("日本語の文") で引く（日本語ならそのまま）

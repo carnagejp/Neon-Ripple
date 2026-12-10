@@ -20,6 +20,10 @@ config/windows_native_icon="res://assets/icon.ico"
 
 Settings="*res://scripts/settings.gd"
 
+[gui]
+
+theme/custom_font="res://assets/fonts/MPLUSRounded1c-Medium.ttf"
+
 [display]
 
 window/size/viewport_width=1280

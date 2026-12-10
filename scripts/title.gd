@@ -147,6 +147,7 @@ func _build_title() -> void:
 	best_head.size = Vector2(376, 22)
 	add_child(best_head)
 	best_label = _label("", 34, CYAN)
+	best_label.add_theme_font_override("font", Settings.big_font)
 	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	best_label.position = Vector2(880, 646)
 	best_label.size = Vector2(376, 44)
@@ -179,6 +180,7 @@ func _menu_button(text: String, cb: Callable) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(300, 46)
 	b.add_theme_font_size_override("font_size", 30)
+	b.add_theme_font_override("font", Settings.big_font)
 	_style_button(b)
 	b.pressed.connect(func():
 		_click()
@@ -237,6 +239,7 @@ func _build_options() -> void:
 	option_panel.add_child(vb)
 
 	var head := _label("OPTION", 36, CYAN)
+	head.add_theme_font_override("font", Settings.big_font)
 	vb.add_child(head)
 
 	var grid := GridContainer.new()
@@ -423,7 +426,9 @@ func _build_music() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
 	music_panel.add_child(vb)
-	vb.add_child(_label("MUSIC MODE", 34, PINK))
+	var mhead := _label("MUSIC MODE", 34, PINK)
+	mhead.add_theme_font_override("font", Settings.big_font)
+	vb.add_child(mhead)
 
 	var song_row := HBoxContainer.new()
 	song_row.add_theme_constant_override("separation", 16)
