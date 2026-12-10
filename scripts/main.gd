@@ -36,6 +36,7 @@ const SPEED_START := 57.5       # 開始時の玉の速さ（px/秒）
 const SPEED_STEP := 20.4          # 1 分ごとに上がる速さ（以前 25.5。以前の4分の速さに5分で届く）
 const SPEED_MAX := 210.0
 const STREAM_SHIFT_DEG := 14.0    # 連打で 1 発ごとにずらす角度
+const ZIG_DRIFT_DEG := 8.0        # 行ったり来たりのパターンで、1発ごとにずらす角度
 const BIG_RIPPLE_CHANCE := 0.1   # 玉を受けた時に、大きく広がる波紋になる確率
 const PATTERN_GAP_BEATS := 2.5   # パターンとパターンの間の休み（拍）。以前は 2.0
 const PHASE2_AT := 360.0         # この時刻（秒）で第2モードへ（通常モードのみ）
@@ -98,14 +99,16 @@ func _make_pattern(t: float) -> Array:
 			n = 8 + pattern_extra(t)
 			for i in n:
 				steps.append([i * 45.0, 1.0, false])
+		# 行ったり来たりは、1発ごとに ZIG_DRIFT_DEG ずつずらす（同じ所に並んで一直線にならないように。
+		# 90度の行き来は右回りと左回りが同じ距離で迷うので、ずらしてどちら回りか決まるようにする）
 		"zigzag":       # 60度の間を行ったり来たり
 			n = 6 + pattern_extra(t)
 			for i in n:
-				steps.append([60.0 * (i % 2), 1.0, false])
+				steps.append([60.0 * (i % 2) + i * ZIG_DRIFT_DEG, 1.0, false])
 		"zigzag90":     # 90度の間を行ったり来たり
 			n = 6 + pattern_extra(t)
 			for i in n:
-				steps.append([90.0 * (i % 2), 1.0, false])
+				steps.append([90.0 * (i % 2) + i * ZIG_DRIFT_DEG, 1.0, false])
 		"stream":       # 少しずつズレながらの速い連打 → 90度先へ → また連打
 			var groups := 2 + pattern_extra(t) / 2
 			for g in groups:
