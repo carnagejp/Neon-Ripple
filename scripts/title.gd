@@ -21,6 +21,8 @@ var ring_timer := 0.0
 
 # 曲モードの画面
 var music_panel: PanelContainer
+var license_panel: PanelContainer
+var license_back: Button
 var song_label: Label
 var status_label: Label
 var progress_bar: ProgressBar
@@ -50,6 +52,7 @@ func _ready() -> void:
 	_build_menu()
 	_build_options()
 	_build_music()
+	_build_license()
 	_build_audio()
 	_show_menu()
 	# 曲をウィンドウにドラッグ＆ドロップしても選べる
@@ -97,6 +100,8 @@ func _ready() -> void:
 				print("CYCLE ", step, " -> window=", DisplayServer.window_get_size(),
 					" mode=", DisplayServer.window_get_mode(), " fps=", Engine.get_frames_per_second())
 			get_tree().quit()
+		if a == "--license":   # 確認用
+			_show_license()
 		if a == "--options":
 			_show_options()
 		if a.begins_with("--select-lang=") and Settings.flow_stage == 0:   # 確認用: 言語の切り替えを操作として試す
@@ -380,6 +385,7 @@ func _changed(display: bool) -> void:
 
 func _show_menu() -> void:
 	_stop_preview()
+	license_panel.visible = false
 	option_panel.visible = false
 	music_panel.visible = false
 	menu_box.visible = true
@@ -403,7 +409,7 @@ func _on_start() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and (option_panel.visible or music_panel.visible):
+	if event.is_action_pressed("ui_cancel") and (option_panel.visible or music_panel.visible or license_panel.visible):
 		_show_menu()
 		get_viewport().set_input_as_handled()
 
@@ -841,7 +847,7 @@ func _process(delta: float) -> void:
 	for i in rings.size():
 		rings[i] += delta
 	rings = rings.filter(func(a): return a < 6.0)
-	if not option_panel.visible and not music_panel.visible:
+	if not option_panel.visible and not music_panel.visible and not license_panel.visible:
 		title_rect.modulate.a = 0.9 + 0.1 * sin(time * 2.0)
 	_poll_analysis()
 	_preview_tick()
@@ -866,3 +872,90 @@ func _load_best() -> float:
 func _fmt(t: float) -> String:
 	var cs := int(t * 100.0)
 	return "%02d:%02d.%02d" % [cs / 6000, (cs / 100) % 60, cs % 100]
+
+
+# ---------------- ライセンス表示 ----------------
+# Godot（MIT）と、Godot に組み込まれている部品・フォントのライセンス全文。exe 1つで配るので画面の中で読めるようにしている
+func _build_license() -> void:
+	var link := Button.new()
+	link.text = "Godot Engine (MIT License) · Fonts (OFL) — LICENSES"
+	link.flat = true
+	link.focus_mode = Control.FOCUS_NONE
+	link.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	link.position = Vector2(780, 688)
+	link.size = Vector2(476, 16)
+	link.add_theme_font_size_override("font_size", 11)
+	link.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
+	link.add_theme_color_override("font_hover_color", Color(1, 1, 1, 0.8))
+	link.add_theme_color_override("font_pressed_color", CYAN)
+	link.add_theme_constant_override("content_margin_top", 0)
+	link.pressed.connect(func():
+		_click()
+		_show_license())
+	add_child(link)
+
+	license_panel = PanelContainer.new()
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.02, 0.02, 0.06, 0.96)
+	bg.border_color = Color(1, 1, 1, 0.5)
+	bg.set_border_width_all(2)
+	bg.set_corner_radius_all(18)
+	bg.set_content_margin_all(24)
+	license_panel.add_theme_stylebox_override("panel", bg)
+	license_panel.position = Vector2(140, 50)
+	license_panel.size = Vector2(1000, 620)
+	license_panel.visible = false
+	add_child(license_panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	license_panel.add_child(vb)
+	var head := _label("LICENSES", 30, CYAN)
+	head.add_theme_font_override("font", Settings.big_font)
+	vb.add_child(head)
+	var text := TextEdit.new()
+	text.editable = false
+	text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	text.add_theme_font_size_override("font_size", 13)
+	text.text = _license_text()
+	vb.add_child(text)
+	license_back = Button.new()
+	license_back.text = "BACK"
+	license_back.custom_minimum_size = Vector2(200, 40)
+	license_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	license_back.add_theme_font_size_override("font_size", 24)
+	_style_button(license_back)
+	license_back.pressed.connect(func():
+		_click()
+		_show_menu())
+	vb.add_child(license_back)
+
+
+func _license_text() -> String:
+	var s := "Neon Ripple is made with Godot Engine (https://godotengine.org/license).\n\n"
+	s += "===== Godot Engine =====\n" + Engine.get_license_text() + "\n\n"
+	s += "===== Fonts =====\n"
+	s += "Dela Gothic One — Copyright 2020 The Dela Gothic Project Authors\n"
+	s += "Fredoka — Copyright 2016 The Fredoka Project Authors\n"
+	s += "M PLUS Rounded 1c — Copyright 2016 The Rounded M+ Project Authors\n"
+	s += "These fonts are licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).\n\n"
+	s += "===== Third-party components in Godot Engine =====\n"
+	for info in Engine.get_copyright_info():
+		var lic := ""
+		for part in info["parts"]:
+			lic = part["license"]
+			s += "%s — %s (%s)\n" % [info["name"], ", ".join(part["copyright"]), lic]
+	s += "\n===== License texts =====\n"
+	var texts: Dictionary = Engine.get_license_info()
+	for k in texts:
+		s += "\n--- %s ---\n%s\n" % [k, texts[k]]
+	return s
+
+
+func _show_license() -> void:
+	menu_box.visible = false
+	option_panel.visible = false
+	music_panel.visible = false
+	license_panel.visible = true
+	title_rect.modulate.a = 0.15
+	license_back.grab_focus()

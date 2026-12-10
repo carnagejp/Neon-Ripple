@@ -48,3 +48,7 @@
 - [Dela Gothic One](https://fonts.google.com/specimen/Dela+Gothic+One)（大きな文字）— SIL Open Font License 1.1（`assets/fonts/OFL_DelaGothicOne.txt`）
 - [Fredoka](https://fonts.google.com/specimen/Fredoka)（小さな文字の英数字）— SIL Open Font License 1.1（`assets/fonts/OFL_Fredoka.txt`）
 - [M PLUS Rounded 1c](https://fonts.google.com/specimen/M+PLUS+Rounded+1c)（小さな文字の日本語）— SIL Open Font License 1.1（`assets/fonts/OFL_MPLUSRounded1c.txt`）
+
+## ライセンス / Licenses
+
+Neon Ripple は [Godot Engine](https://godotengine.org/license)（MIT License）で作られています。Godot とそれに含まれる部品、フォントのライセンス全文は、タイトル画面右下の「LICENSES」から読めます。
