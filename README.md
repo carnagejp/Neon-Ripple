@@ -52,3 +52,5 @@
 ## ライセンス / Licenses
 
 Neon Ripple は [Godot Engine](https://godotengine.org/license)（MIT License）で作られています。Godot とそれに含まれる部品、フォントのライセンス全文は、タイトル画面右下の「LICENSES」から読めます。
+
+Made with Claude.

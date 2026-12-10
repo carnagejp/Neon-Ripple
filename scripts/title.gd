@@ -882,7 +882,7 @@ func _build_license() -> void:
 	link.flat = true
 	link.focus_mode = Control.FOCUS_NONE
 	link.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	link.position = Vector2(780, 688)
+	link.position = Vector2(780, 682)
 	link.size = Vector2(476, 16)
 	link.add_theme_font_size_override("font_size", 11)
 	link.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
@@ -893,6 +893,12 @@ func _build_license() -> void:
 		_click()
 		_show_license())
 	add_child(link)
+	var made := _label("Made with Claude", 11, Color(1, 1, 1, 0.35))
+	made.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	made.position = Vector2(780, 704)
+	made.size = Vector2(471, 14)
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(made)
 
 	license_panel = PanelContainer.new()
 	var bg := StyleBoxFlat.new()
