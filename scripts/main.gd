@@ -27,7 +27,7 @@ const BGM_DB := [-11.0, -8.0, -15.0, -14.0, -13.0]
 const BGM_FADE := 1.5             # レイヤーが入ってくるときのフェード秒数
 const TURN_SEPARATION_PX := 45.0  # 向きを変える必要がある玉どうしの、最低限の距離の差（px）
 const SPEED_START := 57.5       # 開始時の玉の速さ（px/秒）
-const SPEED_STEP := 25.5          # 1 分ごとに上がる速さ
+const SPEED_STEP := 20.4          # 1 分ごとに上がる速さ（以前 25.5。以前の4分の速さに5分で届く）
 const SPEED_MAX := 210.0
 const STREAM_SHIFT_DEG := 14.0    # 連打で 1 発ごとにずらす角度
 const BIG_RIPPLE_CHANCE := 0.1   # 玉を受けた時に、大きく広がる波紋になる確率
@@ -39,7 +39,7 @@ const NOTE_HZ := [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5
 # ---------------- 難易度カーブ（t = 経過秒） ----------------
 func base_speed(t: float) -> float:
 	# 玉の速さは 1 分ごとに段階的に上がる（px/秒）。
-	# 0分: 57 / 1分: 83 / 2分: 108 / 3分: 134 / 4分: 159 / 5分: 185 / 6分以降: 210
+	# 0分: 57 / 1分: 78 / 2分: 98 / 3分: 119 / 4分: 139 / 5分: 159 / 6分: 180 / 7分: 200 / 8分以降: 210
 	var level := floorf(t / 60.0)
 	return minf(SPEED_START + SPEED_STEP * level, SPEED_MAX)
 
