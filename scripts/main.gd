@@ -34,6 +34,8 @@ const BIG_RIPPLE_CHANCE := 0.1   # 玉を受けた時に、大きく広がる波
 const PATTERN_GAP_BEATS := 2.5   # パターンとパターンの間の休み（拍）。以前は 2.0
 const PHASE2_AT := 360.0         # この時刻（秒）で第2モードへ（通常モードのみ）
 const PHASE2_DIFF_START := 120.0  # 第2モードの開始時の難しさ（何秒目相当か）
+const TRAIL_POINTS := 12          # 第2モードの玉の軌跡の長さ（1/60秒ごとの点の数）
+const TRAIL_ALPHA := 0.18         # 軌跡の濃さ
 # 受けた時の音（ペンタトニック。パターンの何発目かで音が上がっていく）
 const NOTE_HZ := [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]
 
@@ -895,6 +897,13 @@ func _move_balls(delta: float) -> void:
 	var remove: Array = []
 	for b in balls:
 		b.r -= b.speed * delta
+		if phase == 4 and elapsed - b.get("tr_t", -1.0) >= 1.0 / 60.0:   # 第2モード: 画面上の位置を覚えておく（軌跡用、1/60秒ごと）
+			b["tr_t"] = elapsed
+			var tr: Array = b.get("trail", [])
+			tr.append(_center() + Vector2.from_angle(b.angle + field_rot) * b.r)
+			if tr.size() > TRAIL_POINTS:
+				tr.pop_front()
+			b["trail"] = tr
 		if not b.passed and b.r <= wall_r + BALL_RADIUS * 0.5:
 			if _d180(b.angle + field_rot, char_rot) <= deg_to_rad(wall_half):
 				_burst(b)
@@ -1030,15 +1039,6 @@ func _center() -> Vector2:
 func _draw() -> void:
 	var c := _center()
 	draw_arc(c, SPAWN_RADIUS + 8.0, 0.0, TAU, 160, Color(1, 1, 1, 0.07 + 0.9 * ring_flash), 2.0 + 3.0 * ring_flash, true)
-	if phase >= 2:   # 第2モード: フィールドが回っているのが分かるよう、外周に目盛りと薄い放射線
-		for k in 24:
-			var d := Vector2.from_angle(field_rot + k * TAU / 24.0)
-			var l := 12.0 if k % 2 == 0 else 6.0
-			draw_line(c + d * (SPAWN_RADIUS + 8.0 - l), c + d * (SPAWN_RADIUS + 8.0 + l),
-				Color(1, 1, 1, 0.45 if k % 2 == 0 else 0.25), 2.0, true)
-		for k in 6:
-			var d := Vector2.from_angle(field_rot + k * TAU / 6.0)
-			draw_line(c + d * (wall_r + 40.0), c + d * SPAWN_RADIUS, Color(1, 1, 1, 0.05), 2.0, true)
 	if ring_flash > 0.0:
 		draw_arc(c, SPAWN_RADIUS + 8.0, 0.0, TAU, 160, Color(1, 1, 1, 0.25 * ring_flash), 14.0 * ring_flash, true)
 
@@ -1046,6 +1046,15 @@ func _draw() -> void:
 		var dir := Vector2.from_angle(b.angle + field_rot)
 		var alpha := clampf((elapsed - b.born) / 0.2, 0.0, 1.0)
 		var col: Color = b.color
+		# 第2モード: 画面上で通った跡をわずかに残す（フィールドを回すと弧を描く）
+		var tr: Array = b.get("trail", [])
+		if tr.size() >= 2:
+			var pts := PackedVector2Array(tr)
+			pts.append(c + dir * b.r)
+			var cols := PackedColorArray()
+			for i in pts.size():
+				cols.append(Color(col, TRAIL_ALPHA * float(i) / (pts.size() - 1) * alpha))
+			draw_polyline_colors(pts, cols, BALL_RADIUS * 0.7, true)
 		for k in range(5, 0, -1):
 			var tp: Vector2 = c + dir * (b.r + k * b.speed * 0.014)
 			draw_circle(tp, BALL_RADIUS * (1.0 - k * 0.13), Color(col, 0.16 * (1.0 - k / 6.0) * alpha))
