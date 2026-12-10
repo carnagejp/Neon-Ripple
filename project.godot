@@ -22,7 +22,7 @@ Settings="*res://scripts/settings.gd"
 
 [gui]
 
-theme/custom_font="res://assets/fonts/MPLUSRounded1c-Medium.ttf"
+theme/custom_font="res://assets/fonts/ui_font.tres"
 
 [display]
 

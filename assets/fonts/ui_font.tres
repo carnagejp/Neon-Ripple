@@ -1,0 +1,11 @@
+[gd_resource type="FontVariation" format=3]
+
+[ext_resource type="FontFile" path="res://assets/fonts/Fredoka.ttf" id="1_k5mwe"]
+[ext_resource type="FontFile" path="res://assets/fonts/MPLUSRounded1c-Medium.ttf" id="2_1rwpg"]
+
+[resource]
+fallbacks = Array[Font]([ExtResource("2_1rwpg")])
+base_font = ExtResource("1_k5mwe")
+variation_opentype = {
+2003265652: 500
+}
